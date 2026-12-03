@@ -23,12 +23,31 @@ SCRIPT_PATH = INSTALL_DIR / 'sync.py'
 LEDGER_DB = INSTALL_DIR / 'ledger.sqlite'
 LOG_PATH = INSTALL_DIR / 'sync.log'
 HOOKS_JSON = Path.home() / '.gemini' / 'config' / 'hooks.json'
+T3_PROVIDERS_DIR = Path.home() / '.t3' / 'userdata' / 'providers' / 'antigravity'
 
 PRODUCT_BRAIN_ROOTS = [
     Path.home() / '.gemini' / 'antigravity' / 'brain',
     Path.home() / '.gemini' / 'antigravity-ide' / 'brain',
     Path.home() / '.gemini' / 'antigravity-cli' / 'brain',
 ]
+
+
+def get_t3_provider_dirs() -> list[Path]:
+    if not T3_PROVIDERS_DIR.is_dir():
+        return []
+    try:
+        return [p for p in sorted(T3_PROVIDERS_DIR.iterdir()) if p.is_dir()]
+    except OSError:
+        return []
+
+
+def get_product_brain_roots() -> list[Path]:
+    roots = list(PRODUCT_BRAIN_ROOTS)
+    for p in get_t3_provider_dirs():
+        brain = p / 'antigravity-acp' / 'brain'
+        if brain.is_dir():
+            roots.append(brain)
+    return roots
 
 
 def write_sync_log(msg: str):
@@ -117,7 +136,7 @@ def resolve_transcript_path(conv_id: str, raw_path: str = '') -> Path | None:
             return p
     if not conv_id:
         return None
-    for root in PRODUCT_BRAIN_ROOTS:
+    for root in get_product_brain_roots():
         cand = root / conv_id / '.system_generated' / 'logs' / 'transcript.jsonl'
         if cand.is_file():
             return cand
@@ -169,7 +188,7 @@ def sync_transcript(conn: sqlite3.Connection, conv_id: str, tpath: Path, is_carp
 def sync_recent_transcripts(conn: sqlite3.Connection, is_carpool: bool, cutoff_hours: int = 6, installed_at_ts: float = 0.0) -> int:
     added = 0
     cutoff_ts = dt.datetime.now(dt.timezone.utc).timestamp() - cutoff_hours * 3600
-    for root in PRODUCT_BRAIN_ROOTS:
+    for root in get_product_brain_roots():
         if not root.is_dir():
             continue
         try:
@@ -187,14 +206,19 @@ def sync_recent_transcripts(conn: sqlite3.Connection, is_carpool: bool, cutoff_h
     return added
 
 
-def set_native_hook(enable: bool):
-    HOOKS_JSON.parent.mkdir(parents=True, exist_ok=True)
+def _update_hooks_json_file(target_path: Path, enable: bool):
+    if not target_path.parent.is_dir():
+        if not enable:
+            return
+        target_path.parent.mkdir(parents=True, exist_ok=True)
     data = {}
-    if HOOKS_JSON.is_file():
+    if target_path.is_file():
         try:
-            data = json.loads(HOOKS_JSON.read_text(encoding='utf-8') or '{}')
+            data = json.loads(target_path.read_text(encoding='utf-8') or '{}')
         except Exception:
             data = {}
+    elif not enable:
+        return
     if enable:
         data['ultra-quota-tracker'] = {
             'Stop': [{
@@ -205,7 +229,19 @@ def set_native_hook(enable: bool):
         }
     else:
         data.pop('ultra-quota-tracker', None)
-    HOOKS_JSON.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
+    target_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
+
+
+def set_native_hook(enable: bool) -> int:
+    _update_hooks_json_file(HOOKS_JSON, enable)
+    t3_count = 0
+    for p in get_t3_provider_dirs():
+        cfg_dir = p / 'config'
+        acp_dir = p / 'antigravity-acp'
+        if cfg_dir.is_dir() or acp_dir.is_dir():
+            _update_hooks_json_file(cfg_dir / 'hooks.json', enable)
+            t3_count += 1
+    return t3_count
 
 
 def main():
@@ -306,8 +342,9 @@ def main():
             with urllib.request.urlopen(f'{server}/sync.py', timeout=15) as r:
                 SCRIPT_PATH.write_bytes(r.read())
         SCRIPT_PATH.chmod(0o755)
-        set_native_hook(True)
-        print('[OK] 已挂载 Antigravity 原生全局 Stop Hook (~/.gemini/config/hooks.json)，零后台进程驻留！')
+        t3_hooks = set_native_hook(True)
+        t3_note = f'（含 {t3_hooks} 个 T3 Code 隔离实例）' if t3_hooks > 0 else ''
+        print(f'[OK] 已挂载 Antigravity 原生全局 Stop Hook (~/.gemini/config/hooks.json){t3_note}，零后台进程驻留！')
 
     cur_em = get_active_email()
     is_cp = check_carpool(cur_em)
