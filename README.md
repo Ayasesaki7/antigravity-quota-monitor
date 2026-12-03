@@ -15,7 +15,7 @@
 - **原生 Hook 零驻留采集**：
   - 挂载于 `~/.gemini/config/hooks.json` 的 `Stop` 钩子，无常驻后台守护进程。
   - **单步账号锁死防串号**：以 `(conversation_id, step_index)` 为主键绑定当下登录邮箱；中途切换私人谷歌号自动豁免计费，切回拼车号继续记账。
-  - **Windows / 多端加固**：采用 `FileShare.ReadWrite` 共享读取与高性能头部正则解析（规避 PowerShell `ConvertFrom-Json` 大行异常），兼容 `antigravity` / `antigravity-ide` / `antigravity-cli` 日志目录并在重装/上报时自动回补近期遗漏步骤。
+  - **Windows / 多端加固**：采用 `FileShare.ReadWrite` 共享读取与高性能头部正则解析（规避 PowerShell `ConvertFrom-Json` 大行异常），兼容 `antigravity` / `antigravity-ide` / `antigravity-cli` 以及 T3 Code 隔离目录（`~/.t3/userdata/providers/antigravity/*/antigravity-acp`），并在重装/上报时自动回补近期遗漏步骤。
 - **同人多设备自动合算**：底层按设备 `member_id` 独立入库互不覆盖，看板汇总按昵称自动合并同一成员名下的多台电脑用量。
 - **5h / 24h / 7d 多窗口与手工校准**：支持 2–12 人车位人均配额线，随时拖动滑块或拖拽试管校准当前官方剩余水位，并据此反推真实加权换算系数。
 
@@ -53,7 +53,7 @@ ROOM_KEY="your-strong-key" DATA_DIR="./data" PORT=8085 python3 server.py
    - **macOS / Linux**：拉取 `sync.py`，挂载同等原生 `Stop` 钩子并同步。
 
 > [!NOTE]
-> **客户端兼容性说明**：本方案依赖 Antigravity 客户端原生触发 `~/.gemini/config/hooks.json` 的 `Stop` 钩子，并读取 `~/.gemini/antigravity*/brain/<conversation_id>/.system_generated/logs/transcript.jsonl`。如果成员通过未挂载 Antigravity 原生 Hook、或未写入标准 `transcript.jsonl` 的第三方封装客户端（例如 `t3code` 等）调用模型，本监控不会自动采集到该客户端的消耗。
+> **客户端兼容性说明**：本方案依赖 Antigravity 原生 `Stop` 钩子并读取标准 `transcript.jsonl`。已支持官方 `antigravity` / `antigravity-ide` / `antigravity-cli`，以及 **T3 Code** 的隔离 Provider 目录（安装/卸载时会自动同步 `~/.t3/userdata/providers/antigravity/*/config/hooks.json` 并扫描其 `antigravity-acp/brain`；注意 T3 Code 场景下登录邮箱仍从官方 Antigravity 客户端存储读取，如仅在 T3 Code 内切换非拼车账号请同步切换官方客户端或手动暂停）。其他未挂载原生 Hook 或未写入标准 `transcript.jsonl` 的第三方封装客户端不会自动采集。
 
 ## 隐私与数据模型
 

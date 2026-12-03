@@ -31,13 +31,28 @@ $LedgerPath = Join-Path $InstallDir "ledger.jsonl"
 $IndexPath  = Join-Path $InstallDir "seen_steps.txt"
 $LogPath    = Join-Path $InstallDir "sync.log"
 $HooksJsonPath = Join-Path $HOME ".gemini\config\hooks.json"
+$T3ProvidersDir = Join-Path $HOME ".t3\userdata\providers\antigravity"
 $OldTaskName = "AntigravityUltraQuotaSync"
+
+function Get-T3ProviderDirs {
+    $dirs = @()
+    if (Test-Path $T3ProvidersDir) {
+        $dirs = @(Get-ChildItem -Path $T3ProvidersDir -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+    }
+    return ,$dirs
+}
 
 $ProductBrainRoots = @(
     (Join-Path $HOME ".gemini\antigravity\brain"),
     (Join-Path $HOME ".gemini\antigravity-ide\brain"),
     (Join-Path $HOME ".gemini\antigravity-cli\brain")
 )
+foreach ($t3Dir in (Get-T3ProviderDirs)) {
+    $t3Brain = Join-Path $t3Dir "antigravity-acp\brain"
+    if (Test-Path $t3Brain) {
+        $ProductBrainRoots += $t3Brain
+    }
+}
 
 $RxStep  = [regex]::new('"step_index"\s*:\s*(\d+)', [System.Text.RegularExpressions.RegexOptions]::Compiled)
 $RxTime  = [regex]::new('"created_at"\s*:\s*"([^"]+)"', [System.Text.RegularExpressions.RegexOptions]::Compiled)
@@ -117,18 +132,23 @@ function Mask-Email([string]$em) {
     return "$prefix***@$($parts[1])"
 }
 
-function Set-NativeHook([bool]$Enable) {
-    $cfgDir = Split-Path -Parent $HooksJsonPath
-    if (-not (Test-Path $cfgDir)) { New-Item -ItemType Directory -Force -Path $cfgDir | Out-Null }
+function Update-HooksJsonFile([string]$TargetHooksPath, [bool]$Enable) {
+    $cfgDir = Split-Path -Parent $TargetHooksPath
+    if (-not (Test-Path $cfgDir)) {
+        if (-not $Enable) { return }
+        New-Item -ItemType Directory -Force -Path $cfgDir | Out-Null
+    }
     $hooksObj = @{}
-    if (Test-Path $HooksJsonPath) {
+    if (Test-Path $TargetHooksPath) {
         try {
-            $raw = Get-Content $HooksJsonPath -Raw -Encoding UTF8
+            $raw = Get-Content $TargetHooksPath -Raw -Encoding UTF8
             if ($raw -and $raw.Trim()) {
                 $parsed = $raw | ConvertFrom-Json
                 foreach ($p in $parsed.PSObject.Properties) { $hooksObj[$p.Name] = $p.Value }
             }
         } catch {}
+    } elseif (-not $Enable) {
+        return
     }
     if ($Enable) {
         $cmdStr = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$ScriptPath`" -Hook"
@@ -145,7 +165,21 @@ function Set-NativeHook([bool]$Enable) {
         [void]$hooksObj.Remove("ultra-quota-tracker")
     }
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-    [System.IO.File]::WriteAllText($HooksJsonPath, ($hooksObj | ConvertTo-Json -Depth 8), $utf8NoBom)
+    [System.IO.File]::WriteAllText($TargetHooksPath, ($hooksObj | ConvertTo-Json -Depth 8), $utf8NoBom)
+}
+
+function Set-NativeHook([bool]$Enable) {
+    Update-HooksJsonFile -TargetHooksPath $HooksJsonPath -Enable $Enable
+    $t3Count = 0
+    foreach ($t3Dir in (Get-T3ProviderDirs)) {
+        $t3CfgDir = Join-Path $t3Dir "config"
+        $t3AcpDir = Join-Path $t3Dir "antigravity-acp"
+        if ((Test-Path $t3CfgDir) -or (Test-Path $t3AcpDir)) {
+            Update-HooksJsonFile -TargetHooksPath (Join-Path $t3CfgDir "hooks.json") -Enable $Enable
+            $t3Count++
+        }
+    }
+    return $t3Count
 }
 
 if ($Uninstall) {
@@ -159,7 +193,7 @@ if ($Uninstall) {
         } catch {}
     }
     Unregister-ScheduledTask -TaskName $OldTaskName -Confirm:$false -ErrorAction SilentlyContinue
-    Set-NativeHook -Enable $false
+    [void](Set-NativeHook -Enable $false)
     if (Test-Path $InstallDir) { Remove-Item -Recurse -Force $InstallDir }
     Write-Host "[OK] 已移除 ~/.gemini/config/hooks.json 中的 ultra-quota-tracker 钩子并清理本地账本及服务端成员。" -ForegroundColor Green
     exit 0
@@ -209,13 +243,17 @@ function Load-SeenSteps {
             $fs.Close()
         }
     }
-    return $seen
+    return ,$seen
 }
 
 function Sync-TranscriptToLedger([string]$ConvId, [string]$TranscriptFile, [string]$CurEmail, [int]$CutoffHours = 2, $SeenSet = $null) {
     if (-not $TranscriptFile -or -not (Test-Path $TranscriptFile)) { return 0 }
     New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
-    $seen = if ($null -ne $SeenSet) { $SeenSet } else { Load-SeenSteps }
+    if ($null -ne $SeenSet) {
+        $seen = $SeenSet
+    } else {
+        $seen = Load-SeenSteps
+    }
     $cutoff = (Get-Date).ToUniversalTime().AddHours(-$CutoffHours)
     if ($InstalledAtStr) {
         try {
@@ -291,7 +329,6 @@ function Sync-RecentTranscripts([string]$CurEmail, [int]$CutoffHours = 6) {
         try {
             $dirs = Get-ChildItem -Path $root -Directory -ErrorAction SilentlyContinue
             foreach ($d in $dirs) {
-                if ($d.LastWriteTimeUtc -lt $cutoffUtc) { continue }
                 $tp = Join-Path $d.FullName ".system_generated\logs\transcript.jsonl"
                 if (Test-Path $tp) {
                     $tItem = Get-Item $tp -ErrorAction SilentlyContinue
@@ -361,9 +398,10 @@ if ($Install) {
     } else {
         Invoke-RestMethod -Uri "$Server/sync.ps1" -OutFile $ScriptPath -TimeoutSec 20
     }
-    Set-NativeHook -Enable $true
+    $t3Hooks = Set-NativeHook -Enable $true
+    $t3Note = if ($t3Hooks -gt 0) { "（含 $t3Hooks 个 T3 Code 隔离实例）" } else { "" }
 
-    Write-Host "[OK] 已挂载 Antigravity 原生全局 Stop Hook (~/.gemini/config/hooks.json)，零后台进程驻留！" -ForegroundColor Green
+    Write-Host "[OK] 已挂载 Antigravity 原生全局 Stop Hook (~/.gemini/config/hooks.json)$t3Note，零后台进程驻留！" -ForegroundColor Green
 }
 
 # 汇总本地单步账本并上报服务器看板（-UploadOnly 自愈近 3 小时，手动/-Install 回补近 6 小时）
