@@ -1,0 +1,376 @@
+#!/usr/bin/env python3
+"""Antigravity Ultra 拼车额度本地采集脚本 (原生 Stop Hook + SQLite 单步账号锁死版 · macOS/Linux/Windows)
+1. 挂载 ~/.gemini/config/hooks.json 的 Stop 钩子，零后台常驻轮询进程；
+2. 每次对话结束读取 state.vscdb 当前实时邮箱，以 (conversation_id, step_index) 为主键写入本地 SQLite，中途切号绝不串号；
+3. Hook 同步落盘后派生后台子进程异步上报看板，立即向 stdout 输出 {"decision":"allow"} 零延迟放行。
+"""
+import argparse
+import datetime as dt
+import json
+import os
+import platform
+import re
+import sqlite3
+import socket
+import subprocess
+import sys
+import urllib.request
+from pathlib import Path
+
+INSTALL_DIR = Path.home() / '.gemini' / 'ultra-quota-sync'
+CONFIG_PATH = INSTALL_DIR / 'config.json'
+SCRIPT_PATH = INSTALL_DIR / 'sync.py'
+LEDGER_DB = INSTALL_DIR / 'ledger.sqlite'
+LOG_PATH = INSTALL_DIR / 'sync.log'
+HOOKS_JSON = Path.home() / '.gemini' / 'config' / 'hooks.json'
+
+PRODUCT_BRAIN_ROOTS = [
+    Path.home() / '.gemini' / 'antigravity' / 'brain',
+    Path.home() / '.gemini' / 'antigravity-ide' / 'brain',
+    Path.home() / '.gemini' / 'antigravity-cli' / 'brain',
+]
+
+
+def write_sync_log(msg: str):
+    try:
+        INSTALL_DIR.mkdir(parents=True, exist_ok=True)
+        ts = dt.datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+        with LOG_PATH.open('a', encoding='utf-8') as f:
+            f.write(f'[{ts}] {msg}\n')
+        lines = LOG_PATH.read_text(encoding='utf-8', errors='ignore').splitlines()
+        if len(lines) > 150:
+            LOG_PATH.write_text('\n'.join(lines[-100:]) + '\n', encoding='utf-8')
+    except Exception:
+        pass
+
+
+def get_active_email() -> str:
+    sys_name = platform.system()
+    if sys_name == 'Windows':
+        base = Path(os.environ.get('APPDATA', '')) / 'Antigravity'
+    elif sys_name == 'Darwin':
+        base = Path.home() / 'Library' / 'Application Support' / 'Antigravity'
+    else:
+        base = Path.home() / '.config' / 'Antigravity'
+
+    candidates = []
+    app_json = base / 'app_storage.json'
+    if app_json.is_file():
+        try:
+            mtime = app_json.stat().st_mtime
+            data = json.loads(app_json.read_text(encoding='utf-8', errors='ignore'))
+            em = str(data.get('agy.onboarding.lastLoginUsername') or '').strip().lower()
+            if '@' in em:
+                candidates.append((mtime, em))
+        except Exception:
+            pass
+
+    vdb = base / 'User' / 'globalStorage' / 'state.vscdb'
+    try:
+        if vdb.is_file():
+            mtime = vdb.stat().st_mtime
+            if mtime >= (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=30)).timestamp():
+                raw = vdb.read_bytes().decode('utf-8', errors='ignore')
+                m = re.search(r'antigravityAuthStatus[\s\S]{0,600}?"email"\s*:\s*"([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})"', raw)
+                if m:
+                    candidates.append((mtime, m.group(1).strip().lower()))
+    except OSError:
+        pass
+
+    if candidates:
+        candidates.sort(key=lambda x: x[0], reverse=True)
+        return candidates[0][1]
+    return ''
+
+
+def mask_email(em: str) -> str:
+    if not em or '@' not in em:
+        return ''
+    u, d = em.split('@', 1)
+    prefix = u[:1] if len(u) <= 2 else u[:2]
+    return f'{prefix}***@{d}'
+
+
+def open_ledger() -> sqlite3.Connection:
+    INSTALL_DIR.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(LEDGER_DB), timeout=5)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS steps (
+            conv_id TEXT NOT NULL,
+            step_idx INTEGER NOT NULL,
+            hour_utc TEXT NOT NULL,
+            model TEXT NOT NULL,
+            inp INTEGER NOT NULL,
+            crd INTEGER NOT NULL,
+            out INTEGER NOT NULL,
+            is_carpool INTEGER NOT NULL,
+            PRIMARY KEY (conv_id, step_idx)
+        );
+    """)
+    return conn
+
+
+def resolve_transcript_path(conv_id: str, raw_path: str = '') -> Path | None:
+    if raw_path:
+        p = Path(raw_path)
+        if p.is_file():
+            return p
+    if not conv_id:
+        return None
+    for root in PRODUCT_BRAIN_ROOTS:
+        cand = root / conv_id / '.system_generated' / 'logs' / 'transcript.jsonl'
+        if cand.is_file():
+            return cand
+    return None
+
+
+def sync_transcript(conn: sqlite3.Connection, conv_id: str, tpath: Path, is_carpool: bool, cutoff_hours: int = 2, installed_at_ts: float = 0.0) -> int:
+    if not tpath.is_file():
+        return 0
+    cutoff_ts = max((dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=cutoff_hours)).timestamp(), installed_at_ts or 0.0)
+    existing = {r[0] for r in conn.execute('SELECT step_idx FROM steps WHERE conv_id = ?', (conv_id,)).fetchall()}
+    rows = []
+    try:
+        with tpath.open('r', encoding='utf-8', errors='ignore') as f:
+            for line in f:
+                if '"model"' not in line:
+                    continue
+                try:
+                    obj = json.loads(line)
+                except ValueError:
+                    continue
+                mdl = obj.get('model')
+                cat = obj.get('created_at')
+                sidx = obj.get('step_index')
+                if not mdl or not cat or sidx is None or int(sidx) in existing:
+                    continue
+                try:
+                    t = dt.datetime.fromisoformat(cat.replace('Z', '+00:00')).astimezone(dt.timezone.utc)
+                except ValueError:
+                    continue
+                if t.timestamp() < cutoff_ts:
+                    continue
+                rows.append((
+                    conv_id, int(sidx), t.strftime('%Y-%m-%dT%H:00:00Z'), str(mdl),
+                    int(obj.get('input_tokens') or 0),
+                    int(obj.get('cache_read_tokens') or 0),
+                    int(obj.get('output_tokens') or 0),
+                    1 if is_carpool else 0,
+                ))
+    except OSError as exc:
+        write_sync_log(f'sync_transcript({conv_id}): {exc}')
+        return 0
+    if rows:
+        conn.executemany('INSERT OR IGNORE INTO steps VALUES(?,?,?,?,?,?,?,?)', rows)
+        conn.commit()
+    return len(rows)
+
+
+def sync_recent_transcripts(conn: sqlite3.Connection, is_carpool: bool, cutoff_hours: int = 6, installed_at_ts: float = 0.0) -> int:
+    added = 0
+    cutoff_ts = dt.datetime.now(dt.timezone.utc).timestamp() - cutoff_hours * 3600
+    for root in PRODUCT_BRAIN_ROOTS:
+        if not root.is_dir():
+            continue
+        try:
+            for d in root.iterdir():
+                if not d.is_dir():
+                    continue
+                tp = d / '.system_generated' / 'logs' / 'transcript.jsonl'
+                try:
+                    if tp.is_file() and tp.stat().st_mtime >= cutoff_ts:
+                        added += sync_transcript(conn, d.name, tp, is_carpool, cutoff_hours=cutoff_hours, installed_at_ts=installed_at_ts)
+                except OSError:
+                    continue
+        except OSError as exc:
+            write_sync_log(f'sync_recent_transcripts({root}): {exc}')
+    return added
+
+
+def set_native_hook(enable: bool):
+    HOOKS_JSON.parent.mkdir(parents=True, exist_ok=True)
+    data = {}
+    if HOOKS_JSON.is_file():
+        try:
+            data = json.loads(HOOKS_JSON.read_text(encoding='utf-8') or '{}')
+        except Exception:
+            data = {}
+    if enable:
+        data['ultra-quota-tracker'] = {
+            'Stop': [{
+                'type': 'command',
+                'command': f'"{sys.executable}" "{SCRIPT_PATH}" --hook',
+                'timeout': 15,
+            }],
+        }
+    else:
+        data.pop('ultra-quota-tracker', None)
+    HOOKS_JSON.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--server', default='')
+    ap.add_argument('--key', default='')
+    ap.add_argument('--name', default='')
+    ap.add_argument('--email', default='')
+    ap.add_argument('--hook', action='store_true')
+    ap.add_argument('--upload-only', action='store_true')
+    ap.add_argument('--install', action='store_true')
+    ap.add_argument('--uninstall', action='store_true')
+    args = ap.parse_args()
+
+    if args.uninstall:
+        if CONFIG_PATH.is_file():
+            try:
+                old_cfg = json.loads(CONFIG_PATH.read_text(encoding='utf-8'))
+                if old_cfg.get('server') and old_cfg.get('key') and old_cfg.get('member_id'):
+                    req = urllib.request.Request(
+                        f"{old_cfg['server'].rstrip('/')}/api/member/delete",
+                        data=json.dumps({'member_id': old_cfg['member_id']}).encode('utf-8'),
+                        headers={'Authorization': f"Bearer {old_cfg['key']}", 'Content-Type': 'application/json'},
+                        method='POST',
+                    )
+                    urllib.request.urlopen(req, timeout=5).close()
+            except Exception:
+                pass
+        set_native_hook(False)
+        if INSTALL_DIR.is_dir():
+            for p in INSTALL_DIR.glob('*'):
+                p.unlink(missing_ok=True)
+            INSTALL_DIR.rmdir()
+        print('[OK] 已移除 ~/.gemini/config/hooks.json 钩子并清理本地账本及服务端成员。')
+        return
+
+    cfg = {}
+    if CONFIG_PATH.is_file():
+        try:
+            cfg = json.loads(CONFIG_PATH.read_text(encoding='utf-8'))
+        except Exception:
+            cfg = {}
+
+    server = (args.server or cfg.get('server') or '').rstrip('/')
+    key = args.key or cfg.get('key') or ''
+    name = args.name or cfg.get('name') or ''
+    carpool_email = args.email or cfg.get('carpool_email') or ''
+    installed_at_str = cfg.get('installed_at') or ''
+    installed_at_ts = 0.0
+    if installed_at_str:
+        try:
+            installed_at_ts = dt.datetime.fromisoformat(installed_at_str.replace('Z', '+00:00')).timestamp()
+        except ValueError:
+            installed_at_ts = 0.0
+    allowed = [x.strip().lower() for x in re.split(r'[,;\s]+', carpool_email) if x.strip()]
+
+    def check_carpool(em: str) -> bool:
+        return True if (not allowed or not em) else (em in allowed)
+
+    if args.hook:
+        try:
+            raw_in = sys.stdin.read()
+            cur_em = get_active_email()
+            if raw_in.strip():
+                hin = json.loads(raw_in)
+                cid = str(hin.get('conversationId') or '')
+                tp = resolve_transcript_path(cid, str(hin.get('transcriptPath') or ''))
+                if cid and tp is not None:
+                    with open_ledger() as conn:
+                        sync_transcript(conn, cid, tp, check_carpool(cur_em), cutoff_hours=2, installed_at_ts=installed_at_ts)
+            subprocess.Popen(
+                [sys.executable, str(SCRIPT_PATH), '--upload-only'],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+        except Exception as exc:
+            write_sync_log(f'Hook error: {exc}')
+        sys.stdout.write('{"decision":"allow"}')
+        sys.stdout.flush()
+        return
+
+    if not (server and key and name):
+        sys.exit('缺少 --server / --key / --name 参数')
+
+    if args.install:
+        INSTALL_DIR.mkdir(parents=True, exist_ok=True)
+        seed = f'{socket.gethostname()}-{os.environ.get("USER") or os.environ.get("USERNAME") or "u"}-{name}'
+        if not installed_at_str:
+            installed_at_str = dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+        CONFIG_PATH.write_text(json.dumps({
+            'server': server, 'key': key, 'name': name, 'carpool_email': carpool_email,
+            'member_id': seed, 'installed_at': installed_at_str,
+        }, ensure_ascii=False), encoding='utf-8')
+        src = Path(__file__).resolve()
+        if src.is_file() and src != SCRIPT_PATH:
+            SCRIPT_PATH.write_text(src.read_text(encoding='utf-8'), encoding='utf-8')
+        elif not SCRIPT_PATH.is_file():
+            with urllib.request.urlopen(f'{server}/sync.py', timeout=15) as r:
+                SCRIPT_PATH.write_bytes(r.read())
+        SCRIPT_PATH.chmod(0o755)
+        set_native_hook(True)
+        print('[OK] 已挂载 Antigravity 原生全局 Stop Hook (~/.gemini/config/hooks.json)，零后台进程驻留！')
+
+    cur_em = get_active_email()
+    is_cp = check_carpool(cur_em)
+    cutoff_h = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=12)).strftime('%Y-%m-%dT%H:00:00Z')
+    catchup_hours = 3 if args.upload_only else 6
+    buckets = {}
+    with open_ledger() as conn:
+        synced_steps = sync_recent_transcripts(conn, is_cp, cutoff_hours=catchup_hours, installed_at_ts=installed_at_ts)
+        conn.execute('DELETE FROM steps WHERE hour_utc < ?', (cutoff_h,))
+        conn.commit()
+        for h_utc, mdl, inp, crd, out, cp_flag in conn.execute(
+            'SELECT hour_utc, model, inp, crd, out, is_carpool FROM steps'
+        ).fetchall():
+            b = buckets.setdefault((h_utc, mdl), {
+                'hour_utc': h_utc, 'model': mdl, 'steps': 0, 'exempt_steps': 0,
+                'input_tokens': 0, 'cache_read_tokens': 0, 'output_tokens': 0, 'max_ctx_tokens': 0,
+            })
+            if cp_flag:
+                b['steps'] += 1
+                b['input_tokens'] += inp
+                b['cache_read_tokens'] += crd
+                b['output_tokens'] += out
+                if inp + crd > b['max_ctx_tokens']:
+                    b['max_ctx_tokens'] = inp + crd
+            else:
+                b['exempt_steps'] += 1
+
+    has_email_filter = bool(allowed)
+    cfg = json.loads(CONFIG_PATH.read_text(encoding='utf-8')) if CONFIG_PATH.is_file() else {}
+    seed = cfg.get('member_id') or f'{socket.gethostname()}-{name}'
+    body = {
+        'member_id': seed,
+        'member_name': name,
+        'client_os': f'{platform.system()} (Hook)',
+        'account_hint': mask_email(cur_em),
+        'exact_filtered': has_email_filter,
+        'pause': (not is_cp) if has_email_filter else None,
+        'active_convs': 0,
+        'buckets': list(buckets.values()),
+    }
+    req = urllib.request.Request(
+        f'{server}/api/report',
+        data=json.dumps(body).encode('utf-8'),
+        headers={'Authorization': f'Bearer {key}', 'Content-Type': 'application/json'},
+        method='POST',
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            res = json.loads(resp.read().decode('utf-8'))
+            if not args.upload_only:
+                if not has_email_filter:
+                    st = '[未设邮箱过滤·全量统计]'
+                elif not is_cp:
+                    st = '[非拼车号·单步自动豁免]'
+                else:
+                    st = '[拼车号·单步锁死记账]'
+                sync_note = f' | 新补录 {synced_steps} 步' if synced_steps > 0 else ''
+                print(f"[OK] 同步成功 ({name}) | 当前账号: {mask_email(cur_em) or '未知'} {st}{sync_note} | 已上报 {res.get('upserted')} 块")
+    except Exception as exc:
+        write_sync_log(f'Upload failed: {exc}')
+        if not args.upload_only:
+            raise
+
+
+if __name__ == '__main__':
+    main()

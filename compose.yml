@@ -1,0 +1,13 @@
+services:
+  ultra-quota:
+    build: .
+    container_name: ultra-quota
+    restart: unless-stopped
+    environment:
+      - PORT=8085
+      - DATA_DIR=/app/data
+      - ROOM_KEY=${ROOM_KEY:-change-me-room-key}
+    ports:
+      - "127.0.0.1:${HOST_PORT:-8085}:8085"
+    volumes:
+      - ./data:/app/data

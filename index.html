@@ -1,0 +1,2258 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="obsidian">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Antigravity Quota Monitor · Obsidian Prism</title>
+  <script>
+    (function () {
+      try {
+        const raw = localStorage.getItem('agy_pool_theme');
+        const map = { dark: 'obsidian', light: 'alabaster', obsidian: 'obsidian', charcoal: 'charcoal', crystal: 'crystal', alabaster: 'alabaster' };
+        document.documentElement.dataset.theme = map[raw] || 'obsidian';
+      } catch (e) {}
+    })();
+  </script>
+  <style>
+    /* ================================================================
+       Obsidian Prism Optical UI Suite (4 Themes · Smoked Surfaces · Living Vial)
+       ================================================================ */
+    :root {
+      --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+      --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+      --mono: ui-monospace, "SF Mono", "Google Sans Code", "Cascadia Code", Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", "PingFang SC", "Noto Sans SC", "Microsoft YaHei UI", sans-serif;
+    }
+
+    /* 1. 深空黑曜 (Obsidian Dark) */
+    :root, :root[data-theme="obsidian"] {
+      color-scheme: dark;
+      --t0: #07080b;
+      --t1: #0c0e13;
+      --t2: #13161f;
+      --t3: #1a1f2c;
+      --t4: #222838;
+      --bg-glow: radial-gradient(75% 45% at 50% -12%, rgba(92, 198, 252, 0.10), transparent 70%),
+                 radial-gradient(50% 35% at 88% 8%, rgba(168, 85, 247, 0.07), transparent 68%);
+      --topbar-bg: rgba(10, 12, 17, 0.84);
+      --panel-bg: linear-gradient(174deg, rgba(255, 255, 255, 0.045) 0%, rgba(160, 185, 245, 0.015) 38%, rgba(8, 10, 15, 0.25) 100%), #11141c;
+      --card-bg: #131720;
+      --row-bg: #10131b;
+      --row-paused: #19150e;
+      --border: rgba(218, 228, 255, 0.085);
+      --border-strong: rgba(218, 228, 255, 0.16);
+      --specular: rgba(255, 255, 255, 0.12);
+      --spotlight: rgba(140, 210, 255, 0.075);
+      --ambient-sh: inset 0 1px 0 var(--specular), 0 14px 36px -10px rgba(0, 0, 0, 0.72), 0 2px 8px rgba(0, 0, 0, 0.45);
+      --keycap-bg: radial-gradient(125% 120% at 50% 0%, #202534 0%, #12151d 100%);
+      --keycap-sh: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 2px 4px rgba(0, 0, 0, 0.55);
+
+      --fg: #f3f5fa;
+      --fg-2: #b4bcd0;
+      --fg-3: #6f778d;
+
+      --accent: #5cc6fc;
+      --accent-2: #3b82f6;
+      --accent-glow: rgba(92, 198, 252, 0.45);
+      --accent-soft: rgba(92, 198, 252, 0.13);
+      --accent-border: rgba(92, 198, 252, 0.34);
+
+      --prism-crown: linear-gradient(90deg, transparent 4%, #4285f4 24%, #9b72cb 48%, #ea4335 72%, #fbbc04 88%, transparent 98%);
+      --crystal-bar: linear-gradient(90deg, #3b82f6, #5cc6fc 65%, #a5f3fc);
+      --vial-top: #7ce2ff;
+      --vial-bot: #2563eb;
+      --vial-glass: rgba(255, 255, 255, 0.04);
+      --vial-rim: rgba(218, 228, 255, 0.22);
+
+      --green: #34d399;
+      --green-soft: rgba(52, 211, 153, 0.12);
+      --green-border: rgba(52, 211, 153, 0.32);
+      --amber: #fbbf24;
+      --amber-soft: rgba(251, 191, 36, 0.12);
+      --amber-border: rgba(251, 191, 36, 0.34);
+      --red: #f87171;
+      --red-soft: rgba(248, 113, 113, 0.13);
+      --red-border: rgba(248, 113, 113, 0.34);
+
+      --cta-bg: linear-gradient(180deg, #ffffff 0%, #e5ebf5 100%);
+      --cta-fg: #090b10;
+      --cta-sh: inset 0 1px 0 #ffffff, 0 2px 10px rgba(92, 198, 252, 0.20), 0 1px 3px rgba(0, 0, 0, 0.6);
+
+      --grid-line: rgba(218, 228, 255, 0.055);
+      --axis-line: rgba(218, 228, 255, 0.14);
+      --track-bg: #0a0c12;
+      --tip-bg: rgba(17, 20, 29, 0.96);
+      --tip-fg: #f4f6fb;
+      --code-bg: #08090e;
+      --code-fg: #dbe3f4;
+      --notice-bg: rgba(92, 198, 252, 0.09);
+      --notice-border: rgba(92, 198, 252, 0.26);
+      --notice-fg: #cde8ff;
+      --backdrop: rgba(4, 5, 9, 0.74);
+    }
+
+    /* 2. 暖炭玄岩 (Warm Charcoal) */
+    :root[data-theme="charcoal"] {
+      color-scheme: dark;
+      --t0: #100f0e;
+      --t1: #161513;
+      --t2: #1e1c19;
+      --t3: #272420;
+      --t4: #312d27;
+      --bg-glow: radial-gradient(75% 45% at 50% -12%, rgba(229, 136, 99, 0.11), transparent 70%),
+                 radial-gradient(50% 35% at 85% 10%, rgba(246, 189, 96, 0.06), transparent 68%);
+      --topbar-bg: rgba(20, 19, 17, 0.86);
+      --panel-bg: linear-gradient(174deg, rgba(255, 248, 236, 0.042) 0%, rgba(217, 119, 87, 0.015) 38%, rgba(16, 15, 13, 0.25) 100%), #1b1917;
+      --card-bg: #201d1a;
+      --row-bg: #191714;
+      --row-paused: #221c12;
+      --border: rgba(245, 240, 230, 0.09);
+      --border-strong: rgba(245, 240, 230, 0.17);
+      --specular: rgba(255, 248, 236, 0.11);
+      --spotlight: rgba(240, 163, 126, 0.075);
+      --ambient-sh: inset 0 1px 0 var(--specular), 0 14px 36px -10px rgba(0, 0, 0, 0.72), 0 2px 8px rgba(0, 0, 0, 0.48);
+      --keycap-bg: radial-gradient(125% 120% at 50% 0%, #2c2823 0%, #181613 100%);
+      --keycap-sh: inset 0 1px 0 rgba(255, 248, 236, 0.10), 0 2px 4px rgba(0, 0, 0, 0.58);
+
+      --fg: #f4f0e8;
+      --fg-2: #cdc6b8;
+      --fg-3: #8c8578;
+
+      --accent: #e59377;
+      --accent-2: #d97757;
+      --accent-glow: rgba(229, 147, 119, 0.45);
+      --accent-soft: rgba(217, 119, 87, 0.14);
+      --accent-border: rgba(229, 147, 119, 0.34);
+
+      --prism-crown: linear-gradient(90deg, transparent 4%, #d97757 26%, #f0a37e 50%, #f6bd60 76%, transparent 98%);
+      --crystal-bar: linear-gradient(90deg, #d97757, #f0a37e 65%, #fde2c4);
+      --vial-top: #f6bd60;
+      --vial-bot: #c85d3b;
+      --vial-glass: rgba(255, 248, 236, 0.04);
+      --vial-rim: rgba(245, 240, 230, 0.22);
+
+      --green: #56a87e;
+      --green-soft: rgba(86, 168, 126, 0.13);
+      --green-border: rgba(86, 168, 126, 0.34);
+      --amber: #e5a93b;
+      --amber-soft: rgba(229, 169, 59, 0.13);
+      --amber-border: rgba(229, 169, 59, 0.34);
+      --red: #e5534b;
+      --red-soft: rgba(229, 83, 75, 0.14);
+      --red-border: rgba(229, 83, 75, 0.34);
+
+      --cta-bg: linear-gradient(180deg, #faf6ee 0%, #e7dfd1 100%);
+      --cta-fg: #141210;
+      --cta-sh: inset 0 1px 0 #ffffff, 0 2px 10px rgba(217, 119, 87, 0.20), 0 1px 3px rgba(0, 0, 0, 0.6);
+
+      --grid-line: rgba(245, 240, 230, 0.055);
+      --axis-line: rgba(245, 240, 230, 0.14);
+      --track-bg: #12110f;
+      --tip-bg: rgba(27, 25, 22, 0.97);
+      --tip-fg: #f4f0e8;
+      --code-bg: #0d0c0b;
+      --code-fg: #ebe4d8;
+      --notice-bg: rgba(217, 119, 87, 0.10);
+      --notice-border: rgba(229, 147, 119, 0.28);
+      --notice-fg: #f6dacd;
+      --backdrop: rgba(8, 7, 6, 0.74);
+    }
+
+    /* 3. 白昼冷晶 (Daylight Crystal) */
+    :root[data-theme="crystal"] {
+      color-scheme: light;
+      --t0: #e7eef8;
+      --t1: #f3f7fc;
+      --t2: #ffffff;
+      --t3: #f0f5fc;
+      --t4: #e3ecf8;
+      --bg-glow: radial-gradient(75% 45% at 50% -10%, rgba(37, 99, 235, 0.08), transparent 70%),
+                 radial-gradient(45% 35% at 88% 8%, rgba(56, 189, 248, 0.07), transparent 65%);
+      --topbar-bg: rgba(243, 247, 252, 0.86);
+      --panel-bg: linear-gradient(176deg, rgba(255, 255, 255, 0.96) 0%, rgba(241, 246, 255, 0.62) 100%), #ffffff;
+      --card-bg: #ffffff;
+      --row-bg: #ffffff;
+      --row-paused: #fffcf3;
+      --border: rgba(15, 23, 42, 0.10);
+      --border-strong: rgba(15, 23, 42, 0.18);
+      --specular: rgba(255, 255, 255, 0.95);
+      --spotlight: rgba(37, 99, 235, 0.045);
+      --ambient-sh: inset 0 1px 0 var(--specular), 0 10px 28px -8px rgba(30, 58, 138, 0.11), 0 1px 3px rgba(15, 23, 42, 0.06);
+      --keycap-bg: radial-gradient(125% 120% at 50% 0%, #ffffff 0%, #eef3fa 100%);
+      --keycap-sh: inset 0 1px 0 #ffffff, 0 1px 3px rgba(15, 23, 42, 0.10), 0 0 0 1px rgba(15, 23, 42, 0.06);
+
+      --fg: #0f172a;
+      --fg-2: #334155;
+      --fg-3: #64748b;
+
+      --accent: #2563eb;
+      --accent-2: #1d4ed8;
+      --accent-glow: rgba(37, 99, 235, 0.28);
+      --accent-soft: rgba(37, 99, 235, 0.09);
+      --accent-border: rgba(37, 99, 235, 0.28);
+
+      --prism-crown: linear-gradient(90deg, transparent 4%, #2563eb 24%, #7c3aed 50%, #ea4335 74%, #d97706 90%, transparent 98%);
+      --crystal-bar: linear-gradient(90deg, #2563eb, #38bdf8 70%, #60a5fa);
+      --vial-top: #38bdf8;
+      --vial-bot: #2563eb;
+      --vial-glass: rgba(255, 255, 255, 0.65);
+      --vial-rim: rgba(15, 23, 42, 0.16);
+
+      --green: #059669;
+      --green-soft: rgba(5, 150, 105, 0.09);
+      --green-border: rgba(5, 150, 105, 0.28);
+      --amber: #d97706;
+      --amber-soft: rgba(217, 119, 6, 0.10);
+      --amber-border: rgba(217, 119, 6, 0.28);
+      --red: #dc2626;
+      --red-soft: rgba(220, 38, 38, 0.09);
+      --red-border: rgba(220, 38, 38, 0.28);
+
+      --cta-bg: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
+      --cta-fg: #ffffff;
+      --cta-sh: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 4px 12px rgba(15, 23, 42, 0.20);
+
+      --grid-line: rgba(15, 23, 42, 0.06);
+      --axis-line: rgba(15, 23, 42, 0.16);
+      --track-bg: #e4ebf5;
+      --tip-bg: #0f172a;
+      --tip-fg: #f8fafc;
+      --code-bg: #0f172a;
+      --code-fg: #e2e8f0;
+      --notice-bg: #edf3fc;
+      --notice-border: rgba(37, 99, 235, 0.22);
+      --notice-fg: #1e3a8a;
+      --backdrop: rgba(15, 23, 42, 0.42);
+    }
+
+    /* 4. 暖白画册 (Warm Alabaster) */
+    :root[data-theme="alabaster"] {
+      color-scheme: light;
+      --t0: #ebe6dc;
+      --t1: #f6f4ee;
+      --t2: #ffffff;
+      --t3: #f2eee5;
+      --t4: #e9e3d7;
+      --bg-glow: radial-gradient(75% 45% at 50% -10%, rgba(194, 89, 52, 0.07), transparent 70%),
+                 radial-gradient(45% 35% at 88% 8%, rgba(217, 119, 6, 0.05), transparent 65%);
+      --topbar-bg: rgba(246, 244, 238, 0.88);
+      --panel-bg: linear-gradient(176deg, rgba(255, 255, 255, 0.97) 0%, rgba(250, 246, 238, 0.65) 100%), #ffffff;
+      --card-bg: #ffffff;
+      --row-bg: #ffffff;
+      --row-paused: #fdf8ee;
+      --border: rgba(42, 32, 20, 0.11);
+      --border-strong: rgba(42, 32, 20, 0.20);
+      --specular: rgba(255, 255, 255, 0.96);
+      --spotlight: rgba(194, 89, 52, 0.045);
+      --ambient-sh: inset 0 1px 0 var(--specular), 0 10px 26px -8px rgba(68, 52, 32, 0.11), 0 1px 3px rgba(42, 32, 20, 0.06);
+      --keycap-bg: radial-gradient(125% 120% at 50% 0%, #ffffff 0%, #f4efe6 100%);
+      --keycap-sh: inset 0 1px 0 #ffffff, 0 1px 3px rgba(42, 32, 20, 0.10), 0 0 0 1px rgba(42, 32, 20, 0.07);
+
+      --fg: #1c1814;
+      --fg-2: #474037;
+      --fg-3: #787064;
+
+      --accent: #c25934;
+      --accent-2: #a84826;
+      --accent-glow: rgba(194, 89, 52, 0.28);
+      --accent-soft: rgba(194, 89, 52, 0.09);
+      --accent-border: rgba(194, 89, 52, 0.28);
+
+      --prism-crown: linear-gradient(90deg, transparent 4%, #c25934 26%, #d97757 52%, #d97706 78%, transparent 98%);
+      --crystal-bar: linear-gradient(90deg, #c25934, #e07a56 68%, #f2b880);
+      --vial-top: #e89068;
+      --vial-bot: #b54d28;
+      --vial-glass: rgba(255, 252, 245, 0.72);
+      --vial-rim: rgba(42, 32, 20, 0.16);
+
+      --green: #15803d;
+      --green-soft: rgba(21, 128, 61, 0.09);
+      --green-border: rgba(21, 128, 61, 0.26);
+      --amber: #b45309;
+      --amber-soft: rgba(180, 83, 9, 0.10);
+      --amber-border: rgba(180, 83, 9, 0.28);
+      --red: #dc2626;
+      --red-soft: rgba(220, 38, 38, 0.09);
+      --red-border: rgba(220, 38, 38, 0.26);
+
+      --cta-bg: linear-gradient(180deg, #2b241d 0%, #1c1814 100%);
+      --cta-fg: #fdfbf7;
+      --cta-sh: inset 0 1px 0 rgba(255, 248, 236, 0.20), 0 4px 12px rgba(42, 32, 20, 0.20);
+
+      --grid-line: rgba(42, 32, 20, 0.065);
+      --axis-line: rgba(42, 32, 20, 0.18);
+      --track-bg: #e7e1d4;
+      --tip-bg: #1c1814;
+      --tip-fg: #faf8f5;
+      --code-bg: #1c1814;
+      --code-fg: #f4efe6;
+      --notice-bg: #f3eee4;
+      --notice-border: rgba(194, 89, 52, 0.24);
+      --notice-fg: #5c2a17;
+      --backdrop: rgba(32, 24, 16, 0.42);
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      background-color: var(--t1);
+      background-image: var(--bg-glow);
+      background-attachment: fixed;
+      color: var(--fg);
+      font: 14px/1.5 var(--sans);
+      -webkit-font-smoothing: antialiased;
+    }
+    html.theme-morph *, html.theme-morph *::before, html.theme-morph *::after {
+      transition: background-color 0.35s var(--ease-out), border-color 0.35s var(--ease-out), color 0.25s ease, box-shadow 0.35s var(--ease-out), fill 0.3s ease !important;
+    }
+    .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+    .muted { color: var(--fg-2); }
+    .faint { color: var(--fg-3); }
+    .small { font-size: 12px; }
+
+    /* Topbar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      border-bottom: 1px solid var(--border);
+      background: var(--topbar-bg);
+      backdrop-filter: blur(14px) saturate(135%);
+    }
+    .topbar-inner {
+      max-width: 1280px;
+      margin: 0 auto;
+      min-height: 60px;
+      padding: 8px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 14.5px;
+      letter-spacing: -0.02em;
+    }
+    .prism-logo {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: var(--keycap-bg);
+      border: 1px solid var(--border-strong);
+      box-shadow: var(--keycap-sh);
+      display: grid;
+      place-items: center;
+      flex: none;
+      cursor: pointer;
+      transition: transform 0.3s var(--ease-spring), box-shadow 0.2s ease, border-color 0.2s ease;
+    }
+    .prism-logo:hover {
+      transform: scale(1.08) rotate(-5deg);
+      border-color: var(--accent-border);
+      box-shadow: var(--keycap-sh), 0 0 12px var(--accent-soft);
+    }
+    .prism-logo:active { transform: scale(0.95) rotate(2deg); }
+    .spin-ic {
+      width: 13px;
+      height: 13px;
+      flex: none;
+      transition: transform 0.35s var(--ease-spring);
+    }
+    #refresh-btn:hover .spin-ic { transform: rotate(45deg); }
+    #refresh-btn.is-loading .spin-ic { animation: spinLoop 0.75s linear infinite; }
+    @keyframes spinLoop {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    .pool-pill {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--fg-2);
+      padding: 2px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--t2);
+      box-shadow: inset 0 1px 0 var(--specular);
+    }
+    .live-dot {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--fg-3);
+      margin-left: 2px;
+    }
+    .live-dot i {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 8px var(--green);
+      animation: breathe 2.8s ease-in-out infinite;
+    }
+    @keyframes breathe {
+      0%, 100% { opacity: 0.72; transform: scale(0.95); }
+      50% { opacity: 1; transform: scale(1.12); }
+    }
+    .spacer { flex: 1; }
+
+    /* Segmented Window Switcher & 4-Theme Optical Switcher */
+    .seg-tabs, .theme-tabs {
+      display: inline-flex;
+      align-items: center;
+      background: var(--t0);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 3px;
+      box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.14);
+    }
+    .seg-tabs button, .theme-tabs button {
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--fg-3);
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      font-family: inherit;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease, transform 0.2s var(--ease-spring);
+    }
+    .seg-tabs button:hover, .theme-tabs button:hover { color: var(--fg); }
+    .seg-tabs button.on, .theme-tabs button.on {
+      background: var(--keycap-bg);
+      color: var(--fg);
+      border-color: var(--border-strong);
+      box-shadow: var(--keycap-sh);
+      font-weight: 600;
+    }
+    .t-orb {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      border: 1px solid rgba(128, 128, 128, 0.4);
+      flex: none;
+    }
+
+    /* Tactile Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 32px;
+      padding: 0 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--keycap-bg);
+      color: var(--fg);
+      box-shadow: var(--keycap-sh);
+      font-size: 12.5px;
+      font-weight: 500;
+      font-family: inherit;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: transform 0.22s var(--ease-spring), filter 0.14s ease, border-color 0.14s ease;
+    }
+    .btn:hover { filter: brightness(1.06); }
+    .btn:active { transform: translateY(1px) scale(0.98); }
+    .btn.cta {
+      background: var(--cta-bg);
+      color: var(--cta-fg);
+      border-color: transparent;
+      box-shadow: var(--cta-sh);
+      font-weight: 650;
+      padding: 0 14px;
+    }
+    .btn.sm {
+      height: 26px;
+      padding: 0 9px;
+      font-size: 11.5px;
+      border-radius: 6px;
+      color: var(--fg-2);
+    }
+    .btn.sm.cta { padding: 0 11px; color: var(--cta-fg); }
+    .btn.sm.amber { border-color: var(--amber-border); color: var(--amber); background: var(--amber-soft); box-shadow: none; }
+    .btn.sm.green { border-color: var(--green-border); color: var(--green); background: var(--green-soft); box-shadow: none; }
+
+    /* Main Stage */
+    .wrap {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 22px 24px 56px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    /* Optical Faceted Panel */
+    .optical-panel {
+      position: relative;
+      background: var(--panel-bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      box-shadow: var(--ambient-sh);
+      overflow: hidden;
+    }
+    .optical-panel::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: radial-gradient(360px circle at var(--mx, -200px) var(--my, -200px), var(--spotlight), transparent 65%);
+      opacity: 0;
+      transition: opacity 0.25s ease;
+    }
+    .optical-panel:hover::before { opacity: 1; }
+    .prism-crown {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 1.5px;
+      background: var(--prism-crown);
+      background-size: 200% 100%;
+      animation: prismSweep 9s linear infinite;
+      opacity: 0.88;
+      pointer-events: none;
+    }
+    @keyframes prismSweep {
+      0% { background-position: 0% 50%; }
+      100% { background-position: 200% 50%; }
+    }
+
+    /* Hero Stage: Vial Chamber (Left) + KPIs & Chart (Right) */
+    .hero-stage {
+      display: grid;
+      grid-template-columns: 292px minmax(0, 1fr);
+    }
+    @media (max-width: 980px) { .hero-stage { grid-template-columns: 1fr; } }
+
+    .vial-chamber {
+      padding: 20px 20px 18px;
+      border-right: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.02), transparent);
+    }
+    @media (max-width: 980px) {
+      .vial-chamber { border-right: 0; border-bottom: 1px solid var(--border); }
+    }
+    .vial-wrap {
+      width: 82px;
+      flex: none;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 5px;
+      cursor: grab;
+      user-select: none;
+      touch-action: none;
+    }
+    .vial-wrap:hover #vial-svg {
+      filter: drop-shadow(0 0 14px var(--accent-soft));
+    }
+    .vial-wrap.is-dragging { cursor: grabbing; }
+    .vial-wrap.is-dragging #vial-svg {
+      filter: drop-shadow(0 0 18px var(--accent-glow));
+    }
+    #vial-svg {
+      transform-origin: 34px 92px;
+      transition: filter 0.25s ease;
+    }
+    .vial-hint {
+      font-size: 10px;
+      color: var(--fg-3);
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+      opacity: 0.72;
+      transition: opacity 0.2s ease, color 0.2s ease;
+    }
+    .vial-wrap:hover .vial-hint,
+    .vial-wrap.is-dragging .vial-hint {
+      opacity: 1;
+      color: var(--accent);
+    }
+    .vial-info {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .vial-lbl { font-size: 12px; font-weight: 600; color: var(--fg-2); }
+    .vial-pct {
+      font-size: 38px;
+      font-weight: 700;
+      letter-spacing: -0.04em;
+      line-height: 1;
+      color: var(--fg);
+      text-shadow: 0 0 22px var(--accent-soft);
+    }
+    .vial-pct.low { color: var(--red); }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 5px;
+      white-space: nowrap;
+      width: fit-content;
+    }
+    .badge.ok { background: var(--green-soft); color: var(--green); border: 1px solid var(--green-border); }
+    .badge.warn { background: var(--amber-soft); color: var(--amber); border: 1px solid var(--amber-border); }
+    .badge.danger { background: var(--red-soft); color: var(--red); border: 1px solid var(--red-border); }
+    .badge.neutral { background: var(--t2); color: var(--fg-2); border: 1px solid var(--border); box-shadow: inset 0 1px 0 var(--specular); }
+
+    .hero-right {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+    .kpi-strip {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      border-bottom: 1px solid var(--border);
+    }
+    @media (max-width: 680px) { .kpi-strip { grid-template-columns: 1fr; } }
+    .kpi-cell {
+      padding: 16px 20px 14px;
+      border-right: 1px solid var(--border);
+    }
+    .kpi-cell:last-child { border-right: 0; }
+    .kpi-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--fg-2);
+    }
+    .kpi-num {
+      font-size: 26px;
+      font-weight: 650;
+      letter-spacing: -0.03em;
+      line-height: 1.15;
+      margin-top: 6px;
+      color: var(--fg);
+    }
+    .kpi-sub { font-size: 11.5px; color: var(--fg-3); margin-top: 4px; }
+
+    /* Telemetry Chart */
+    .chart-stage { padding: 16px 22px 14px; }
+    .chart-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 8px;
+    }
+    .chart-title { font-size: 13px; font-weight: 600; color: var(--fg); }
+    .chart-meta { font-size: 11.5px; color: var(--fg-3); }
+    .chart-box { position: relative; height: 176px; }
+    .chart-hover-layer {
+      position: absolute;
+      inset: 26px 12px 24px 32px;
+      display: flex;
+      align-items: stretch;
+    }
+    .slot-hit {
+      flex: 1;
+      position: relative;
+      border-radius: 4px;
+      transition: background-color 0.14s ease;
+    }
+    .slot-hit:hover { background: var(--accent-soft); }
+    .slot-hit:hover .b-tip {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0) scale(1);
+    }
+    .slot-hit:first-child .b-tip { left: 0; transform: translateY(4px) scale(0.96); }
+    .slot-hit:first-child:hover .b-tip { transform: translateY(0) scale(1); }
+    .slot-hit:last-child .b-tip { left: auto; right: 0; transform: translateY(4px) scale(0.96); }
+    .slot-hit:last-child:hover .b-tip { transform: translateY(0) scale(1); }
+    .b-tip {
+      opacity: 0;
+      position: absolute;
+      top: -8px;
+      left: 50%;
+      transform: translateX(-50%) translateY(4px) scale(0.96);
+      background: var(--tip-bg);
+      color: var(--tip-fg);
+      border: 1px solid var(--border-strong);
+      border-radius: 7px;
+      padding: 6px 10px;
+      font-size: 11.5px;
+      white-space: nowrap;
+      z-index: 20;
+      box-shadow: var(--ambient-sh);
+      pointer-events: none;
+      transition: opacity 0.16s var(--ease-out), transform 0.2s var(--ease-spring);
+    }
+    @keyframes drawLine {
+      from { stroke-dashoffset: var(--line-len, 1200); }
+      to { stroke-dashoffset: 0; }
+    }
+    @keyframes areaFade {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+    @keyframes popIn {
+      from { opacity: 0; transform: translateY(6px) scale(0.9); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .tel-draw {
+      stroke-dasharray: var(--line-len, 1200);
+      stroke-dashoffset: var(--line-len, 1200);
+      animation: drawLine 0.58s var(--ease-out) forwards;
+    }
+    .tel-area-enter { animation: areaFade 0.55s var(--ease-out) 0.08s both; }
+    .tel-peak-enter {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: popIn 0.4s var(--ease-spring) 0.24s both;
+    }
+    #chart-cursor-line, #chart-cursor-dot {
+      transition: opacity 0.14s ease, cx 0.12s var(--ease-out), cy 0.12s var(--ease-out), x1 0.12s var(--ease-out), x2 0.12s var(--ease-out);
+    }
+    .chart-foot {
+      margin-top: 6px;
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-size: 11px;
+      color: var(--fg-3);
+    }
+
+    /* Lower 2-Column Grid */
+    .lower-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.55fr) minmax(340px, 1fr);
+      gap: 18px;
+      align-items: start;
+    }
+    @media (max-width: 980px) { .lower-grid { grid-template-columns: 1fr; } }
+
+    .panel-hd {
+      padding: 14px 20px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-size: 13.5px;
+      font-weight: 650;
+    }
+    .panel-sub { font-size: 11.5px; font-weight: 400; color: var(--fg-3); }
+
+    /* Member Facet Rows + Cut-Crystal Progress + Keycaps */
+    .bar-list {
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .bar-row {
+      position: relative;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 13px 15px;
+      overflow: hidden;
+      background: var(--row-bg);
+      box-shadow: inset 0 1px 0 var(--specular);
+      transition: border-color 0.18s ease, transform 0.24s var(--ease-spring), box-shadow 0.2s ease, opacity 0.2s ease;
+    }
+    .bar-row:hover { border-color: var(--border-strong); transform: translateY(-1px); }
+    .bar-row.is-enter {
+      animation: rowEnter 0.42s var(--ease-spring) var(--enter-delay, 0ms) both;
+    }
+    @keyframes rowEnter {
+      from { opacity: 0; transform: translateY(10px) scale(0.985); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .bar-row.is-linked {
+      border-color: var(--accent-border);
+      box-shadow: inset 0 1px 0 var(--specular), 0 0 0 1px var(--accent-soft), 0 8px 22px -8px var(--accent-soft);
+      transform: translateY(-1px);
+    }
+    .bar-row.is-paused {
+      background: var(--row-paused);
+      border-color: var(--amber-border);
+    }
+    .bar-fill {
+      position: absolute;
+      inset: 0 auto 0 0;
+      pointer-events: none;
+      transition: width 0.35s var(--ease-out);
+      border-right: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .bar-content {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .bar-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .m-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--fg-3); opacity: 0.45; flex: none; }
+    .dot.on { background: var(--green); opacity: 1; box-shadow: 0 0 7px var(--green); }
+    .m-name { font-weight: 650; font-size: 13.5px; color: var(--fg); }
+    .m-meta { font-size: 11.5px; color: var(--fg-3); }
+    .m-right {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      margin-left: auto;
+      flex: none;
+    }
+    .m-pct { font-size: 12.5px; font-weight: 600; color: var(--fg); margin-right: 4px; }
+
+    /* Cut-Crystal Faceted Progress Strip */
+    .crystal-track {
+      height: 5px;
+      border-radius: 999px;
+      background: var(--track-bg);
+      border: 1px solid var(--border);
+      overflow: hidden;
+      position: relative;
+    }
+    .crystal-fill {
+      height: 100%;
+      border-radius: 999px;
+      position: relative;
+      overflow: hidden;
+      transition: width 0.42s var(--ease-out);
+    }
+    .crystal-fill::before, .rem-fill::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 38%;
+      left: -45%;
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.36), transparent);
+      transform: skewX(-22deg);
+      animation: crystalSheen 5.5s ease-in-out infinite;
+      pointer-events: none;
+    }
+    .crystal-fill::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.45), transparent 65%);
+    }
+    @keyframes crystalSheen {
+      0%, 62% { left: -45%; opacity: 0; }
+      72% { opacity: 1; }
+      95%, 100% { left: 135%; opacity: 0; }
+    }
+
+    .bar-bottom {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .m-stats {
+      font-size: 11.5px;
+      color: var(--fg-2);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px 13px;
+    }
+    .m-stats b { color: var(--fg); font-weight: 600; }
+
+    /* Keycap Model Chips */
+    .m-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .keycap {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: var(--keycap-bg);
+      border: 1px solid var(--border-strong);
+      box-shadow: var(--keycap-sh);
+      color: var(--fg-2);
+      font-family: var(--mono);
+      transition: transform 0.2s var(--ease-spring), color 0.14s ease;
+    }
+    .keycap:hover { transform: translateY(-1px); color: var(--fg); }
+
+    /* Right Panel: Calibration & Pool Distribution */
+    .side-sec {
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .side-sec:last-child { border-bottom: 0; }
+    .seg-gauge {
+      height: 9px;
+      border-radius: 999px;
+      background: var(--track-bg);
+      border: 1px solid var(--border);
+      overflow: hidden;
+    }
+    .rem-fill {
+      position: relative;
+      overflow: hidden;
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--vial-bot), var(--vial-top));
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
+      transition: width 0.35s var(--ease-out), background 0.25s ease;
+    }
+    .share-mini-bar {
+      height: 5px;
+      border-radius: 999px;
+      background: var(--track-bg);
+      border: 1px solid var(--border);
+      overflow: hidden;
+      display: flex;
+      gap: 1px;
+      margin: 2px 0 4px;
+    }
+    .share-mini-bar span {
+      height: 100%;
+      display: block;
+      cursor: pointer;
+      transition: width 0.3s var(--ease-out), filter 0.16s ease, opacity 0.16s ease;
+    }
+    .share-mini-bar span.is-linked {
+      filter: brightness(1.22);
+      box-shadow: 0 0 8px var(--accent-soft);
+    }
+    .calib-row { display: flex; align-items: center; gap: 8px; }
+    input[type="range"].prism-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      flex: 1;
+      height: 5px;
+      border-radius: 999px;
+      background: var(--track-bg);
+      border: 1px solid var(--border);
+      outline: none;
+    }
+    input[type="range"].prism-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      background: var(--accent);
+      border: 2px solid var(--fg);
+      box-shadow: 0 0 10px var(--accent-glow);
+      cursor: pointer;
+      transition: transform 0.2s var(--ease-spring);
+    }
+    input[type="range"].prism-slider::-webkit-slider-thumb:hover { transform: scale(1.18); }
+
+    .seat-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--fg-2);
+      gap: 10px;
+    }
+    .field, select.field {
+      height: 32px;
+      padding: 0 10px;
+      border-radius: 7px;
+      border: 1px solid var(--border-strong);
+      background: var(--t0);
+      color: var(--fg);
+      font-size: 12.5px;
+      font-family: inherit;
+      box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.14);
+    }
+    select.field.sm { height: 28px; font-size: 12px; }
+    .field:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+
+    .share-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12.5px;
+      padding: 4px 6px;
+      margin: 0 -6px;
+      border-radius: 7px;
+      transition: background-color 0.16s ease, transform 0.2s var(--ease-spring);
+    }
+    .share-row[data-mid] { cursor: pointer; }
+    .share-row.is-linked, .share-row[data-mid]:hover {
+      background: var(--accent-soft);
+      transform: translateX(2px);
+    }
+    .share-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .swatch {
+      width: 9px;
+      height: 9px;
+      border-radius: 3px;
+      display: inline-block;
+      flex: none;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    }
+
+    /* Frosted Glass Modals & Toast */
+    .backdrop {
+      position: fixed;
+      inset: 0;
+      background: var(--backdrop);
+      backdrop-filter: blur(8px);
+      display: grid;
+      place-items: center;
+      padding: 16px;
+      z-index: 60;
+      animation: fadeBackdrop 0.2s var(--ease-out);
+    }
+    .backdrop[hidden] { display: none; }
+    @keyframes fadeBackdrop {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+    .dialog {
+      position: relative;
+      width: min(650px, 100%);
+      max-height: 90vh;
+      overflow: auto;
+      background: var(--panel-bg);
+      border: 1px solid var(--border-strong);
+      border-radius: 14px;
+      padding: 24px 26px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      box-shadow: var(--ambient-sh);
+      color: var(--fg);
+      animation: modalPop 0.3s var(--ease-spring);
+    }
+    @keyframes modalPop {
+      from { opacity: 0; transform: translateY(10px) scale(0.96); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    pre.code {
+      margin: 0;
+      padding: 10px 12px;
+      background: var(--code-bg);
+      color: var(--code-fg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font: 12px/1.5 var(--mono);
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+    .notice {
+      background: var(--notice-bg);
+      border: 1px solid var(--notice-border);
+      color: var(--notice-fg);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 12.5px;
+    }
+    .toast {
+      position: fixed;
+      bottom: 22px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--cta-bg);
+      color: var(--cta-fg);
+      border: 1px solid var(--border-strong);
+      padding: 8px 18px;
+      border-radius: 9px;
+      font-size: 12.5px;
+      font-weight: 600;
+      z-index: 99;
+      box-shadow: var(--ambient-sh);
+      animation: toastIn 0.28s var(--ease-spring);
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+    .toast.out { opacity: 0; transform: translateX(-50%) translateY(8px); }
+    @keyframes toastIn {
+      from { opacity: 0; transform: translateX(-50%) translateY(12px) scale(0.95); }
+      to { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="prism-logo">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+            <polygon points="12,2 22,20 2,20" fill="url(#prism-mark-g)" stroke="currentColor" stroke-opacity="0.35" stroke-width="1.2"/>
+            <polygon points="12,2 12,20 22,20" fill="rgba(255,255,255,0.22)"/>
+            <defs>
+              <linearGradient id="prism-mark-g" x1="2" y1="20" x2="22" y2="4" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#4285F4"/>
+                <stop offset="45%" stop-color="#9B72CB"/>
+                <stop offset="78%" stop-color="#EA4335"/>
+                <stop offset="100%" stop-color="#FBBC04"/>
+              </linearGradient>
+            </defs>
+          </svg>
+        </span>
+        <span>Antigravity Quota Monitor</span>
+        <span class="pool-pill">Team Pool</span>
+      </div>
+
+      <span class="live-dot"><i></i><span id="server-time-lbl" class="mono">--:--</span> 实时遥测</span>
+
+      <div class="spacer"></div>
+
+      <div class="seg-tabs" id="win-tabs">
+        <button type="button" data-win="5h" class="on">5h 限流窗</button>
+        <button type="button" data-win="24h">24 小时</button>
+        <button type="button" data-win="7d">7 天周池</button>
+      </div>
+
+      <div class="theme-tabs" id="theme-tabs" title="切换黑曜棱镜 4 套光学主题">
+        <button type="button" data-theme-pick="obsidian" class="on"><span class="t-orb" style="background:linear-gradient(135deg,#0b0d14,#5cc6fc)"></span>深空黑曜</button>
+        <button type="button" data-theme-pick="charcoal"><span class="t-orb" style="background:linear-gradient(135deg,#181512,#e59377)"></span>暖炭玄岩</button>
+        <button type="button" data-theme-pick="crystal"><span class="t-orb" style="background:linear-gradient(135deg,#f4f7fc,#2563eb)"></span>白昼冷晶</button>
+        <button type="button" data-theme-pick="alabaster"><span class="t-orb" style="background:linear-gradient(135deg,#f6f4ee,#c25934)"></span>暖白画册</button>
+      </div>
+
+      <button type="button" class="btn cta" id="open-setup-btn">接入本机客户端</button>
+      <button type="button" class="btn" id="refresh-btn"><svg class="spin-ic" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.65"/><path d="M13.5 2.5v3h-3"/></svg><span>刷新</span></button>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <!-- Hero Optical Chamber: Living Quota Vial + Telemetry Curve -->
+    <section class="optical-panel">
+      <div class="prism-crown"></div>
+      <div class="hero-stage">
+        <!-- Living Borosilicate Quota Vial -->
+        <div class="vial-chamber">
+          <div class="vial-wrap" id="vial-wrap" title="上下拖动校准水位，点击轻摇液面">
+            <svg id="vial-svg" width="68" height="170" viewBox="0 0 68 176" style="overflow:visible;">
+              <defs>
+                <linearGradient id="vial-liq-g" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" id="vial-stop-top" stop-color="var(--vial-top)"/>
+                  <stop offset="100%" id="vial-stop-bot" stop-color="var(--vial-bot)"/>
+                </linearGradient>
+                <linearGradient id="vial-sheen" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stop-color="#ffffff" stop-opacity="0.28"/>
+                  <stop offset="22%" stop-color="#ffffff" stop-opacity="0.04"/>
+                  <stop offset="78%" stop-color="#ffffff" stop-opacity="0.0"/>
+                  <stop offset="100%" stop-color="#ffffff" stop-opacity="0.18"/>
+                </linearGradient>
+                <clipPath id="vial-inner-clip">
+                  <rect x="15" y="18" width="38" height="142" rx="14"/>
+                </clipPath>
+              </defs>
+              <!-- Cap & Neck -->
+              <rect x="23" y="4" width="22" height="8" rx="3" fill="var(--t3)" stroke="var(--vial-rim)" stroke-width="1"/>
+              <rect x="27" y="12" width="14" height="6" fill="var(--t2)" stroke="var(--vial-rim)" stroke-width="1"/>
+              <!-- Outer Glass Vessel -->
+              <rect x="13" y="16" width="42" height="146" rx="16" fill="var(--vial-glass)" stroke="var(--vial-rim)" stroke-width="1.3"/>
+              <!-- Interactive Physics Liquid Fill -->
+              <g id="vial-liquid" clip-path="url(#vial-inner-clip)">
+                <path id="vial-wave-back" d="M 14 164 L 14 62 L 54 62 L 54 164 Z" fill="url(#vial-liq-g)" fill-opacity="0.4"/>
+                <path id="vial-wave-front" d="M 14 164 L 14 62 L 54 62 L 54 164 Z" fill="url(#vial-liq-g)"/>
+                <path id="vial-surface-glint" d="M 14 62 L 54 62" fill="none" stroke="#ffffff" stroke-opacity="0.52" stroke-width="1.6" stroke-linecap="round"/>
+                <g id="vial-bubbles"></g>
+              </g>
+              <!-- Specular Glass Sheen -->
+              <rect x="15" y="18" width="38" height="142" rx="14" fill="url(#vial-sheen)" pointer-events="none"/>
+              <!-- Etched Graduation Ticks -->
+              <line x1="46" y1="30" x2="53" y2="30" stroke="var(--fg-3)" stroke-width="1" opacity="0.7"/>
+              <line x1="48" y1="62" x2="53" y2="62" stroke="var(--fg-3)" stroke-width="1" opacity="0.55"/>
+              <line x1="46" y1="94" x2="53" y2="94" stroke="var(--fg-3)" stroke-width="1" opacity="0.7"/>
+              <line x1="48" y1="126" x2="53" y2="126" stroke="var(--fg-3)" stroke-width="1" opacity="0.55"/>
+              <line x1="46" y1="150" x2="53" y2="150" stroke="var(--fg-3)" stroke-width="1" opacity="0.7"/>
+            </svg>
+            <span class="vial-hint">拖动水位 · 点击摇晃</span>
+          </div>
+
+          <div class="vial-info">
+            <span class="vial-lbl">总池实时估算余量</span>
+            <span class="vial-pct mono" id="pool-pct-lbl">--%</span>
+            <span id="anchor-meta" class="badge neutral">自动估算</span>
+            <span class="small faint" id="anchor-delta" style="line-height:1.45;margin-top:2px;">随成员新调用自动扣减，随 5h 滑窗自动回血</span>
+          </div>
+        </div>
+
+        <!-- Right Chamber: 3 KPI Capsules + Telemetry Curve -->
+        <div class="hero-right">
+          <div class="kpi-strip">
+            <div class="kpi-cell">
+              <div class="kpi-top">
+                <span>全车已用总池占比</span>
+                <span id="fair-share-lbl" class="faint mono">人均 --%</span>
+              </div>
+              <div class="kpi-num mono" id="total-units-lbl">0.0%</div>
+              <div class="kpi-sub" id="total-units-sub">共 0.0 等效点 · 每人预算约 0 点</div>
+            </div>
+
+            <div class="kpi-cell">
+              <div class="kpi-top">
+                <span>模型调用步数</span>
+                <span id="win-badge-lbl" class="faint mono">近 5h</span>
+              </div>
+              <div class="kpi-num mono" id="kpi-steps">0</div>
+              <div class="kpi-sub">输出+思考 <b id="kpi-out" class="mono">0</b> · 新输入 <b id="kpi-in" class="mono">0</b></div>
+            </div>
+
+            <div class="kpi-cell">
+              <div class="kpi-top">
+                <span>Prompt 缓存命中率</span>
+                <span id="cache-badge" class="badge ok">健康</span>
+              </div>
+              <div class="kpi-num mono" id="kpi-cache">0%</div>
+              <div class="kpi-sub">上下文过长建议执行 <span class="mono">/compact</span></div>
+            </div>
+          </div>
+
+          <div class="chart-stage">
+            <div class="chart-head">
+              <span class="chart-title">分时消耗曲线（等效点 / 时段）</span>
+              <span class="chart-meta" id="chart-peak-lbl">等待遥测数据</span>
+            </div>
+            <div class="chart-box" id="timeline-box"></div>
+            <div class="chart-foot">
+              <span>实线：全车加权消耗（重型 1.6x · 标准 Neon 1.0x · 轻量 0.35x）</span>
+              <span>虚线：最高用量成员趋势</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Lower 2-Column Optical Panels -->
+    <div class="lower-grid">
+      <section class="optical-panel">
+        <div class="panel-hd">
+          <span>成员配额 · 切工进度与明细</span>
+          <span class="panel-sub" id="members-fair-note">背景光晕与水晶进度条对应个人分摊份额使用率</span>
+        </div>
+        <div class="bar-list" id="members-list"></div>
+      </section>
+
+      <section class="optical-panel">
+        <div class="panel-hd">
+          <span id="calib-panel-title">5h 余量光学校准 & 总池分布</span>
+          <span class="panel-sub mono" id="win-badge-side">近 5 小时</span>
+        </div>
+
+        <div class="side-sec">
+          <div style="display:flex;justify-content:space-between;align-items:baseline;">
+            <span class="small muted">当前剩余水位</span>
+            <span class="mono" style="font-size:13px;font-weight:650;" id="pool-ratio-lbl">剩余 100% · 已用 0%</span>
+          </div>
+          <div class="seg-gauge" id="pool-seg-bar"><div class="rem-fill" id="pool-rem-fill" style="width:100%;"></div></div>
+          <div class="calib-row">
+            <span class="small faint" style="white-space:nowrap;">余量校准</span>
+            <input type="range" class="prism-slider" id="pool-slider" min="0" max="100" step="1" value="95">
+            <span class="mono small" id="slider-val-lbl" style="width:36px;text-align:right;">95%</span>
+            <button type="button" class="btn sm cta" id="save-pool-btn">同步</button>
+            <button type="button" class="btn sm" id="reset-pool-btn" title="清除手动校准，恢复按默认 Ultra 满池比例估算">重置</button>
+          </div>
+          <div class="seat-row">
+            <span>拼车总席位</span>
+            <select class="field sm" id="seat-sel">
+              <option value="2">2 人车 (人均 50%)</option>
+              <option value="3">3 人车 (人均 33%)</option>
+              <option value="4" selected>4 人车 (人均 25%)</option>
+              <option value="5">5 人车 (人均 20%)</option>
+              <option value="6">6 人车 (人均 17%)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="side-sec" id="pool-share-list" style="gap:6px;"></div>
+      </section>
+    </div>
+  </main>
+
+  <!-- 访问口令弹窗 -->
+  <div class="backdrop" id="auth-modal" hidden>
+    <div class="dialog" style="max-width: 400px; text-align: center;">
+      <div class="prism-crown"></div>
+      <div style="display:flex;justify-content:center;">
+        <span class="prism-logo" style="width:36px;height:36px;border-radius:10px;">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+            <polygon points="12,2 22,20 2,20" fill="url(#prism-mark-g)" stroke="currentColor" stroke-opacity="0.35" stroke-width="1.2"/>
+            <polygon points="12,2 12,20 22,20" fill="rgba(255,255,255,0.22)"/>
+          </svg>
+        </span>
+      </div>
+      <h3 style="margin: 0; font-size: 16.5px;">输入看板访问口令</h3>
+      <p class="small muted" style="margin: 0;">用于隔离本车统计数据，与 Google 账号密码无关</p>
+      <input class="field mono" id="room-key-in" type="password" placeholder="输入房间口令..." style="text-align: center; height: 38px;">
+      <button type="button" class="btn cta" id="auth-submit-btn" style="height: 38px;">进入看板</button>
+    </div>
+  </div>
+
+  <!-- 客户端接入弹窗 -->
+  <div class="backdrop" id="setup-modal" hidden>
+    <div class="dialog">
+      <div class="prism-crown"></div>
+      <div style="display:flex;align-items:center;justify-content:space-between;">
+        <h3 style="margin: 0; font-size: 16px;">接入本机 Antigravity 客户端</h3>
+        <button type="button" class="btn sm" id="close-setup-btn">关闭</button>
+      </div>
+      <div class="notice">
+        <b>原生 Hook 无感采集</b>：写入 <code>~/.gemini/config/hooks.json</code> 的 <code>Stop</code> 钩子，<b>无常驻轮询进程</b>，每轮对话结束自动异步上报。<br>
+        <b>单步锁死防串号</b>：按 <code>(conversation_id, step_index)</code> 记录当时登录邮箱，同一对话中途切回私人号也绝不串账；不碰任何 Google 接口或聊天正文。
+      </div>
+      <div style="display:grid;grid-template-columns:118px 1fr;gap:10px;align-items:center;">
+        <label class="small muted">你的显示昵称：</label>
+        <input class="field" id="setup-name-in" placeholder="例如：Alex / 小林" maxlength="20">
+        <label class="small muted">拼车谷歌邮箱：</label>
+        <div style="display:flex;gap:6px;">
+          <input class="field mono" id="setup-email-in" placeholder="填入拼车号邮箱（切私人号时自动豁免不计费）" maxlength="180" style="flex:1;">
+          <button type="button" class="btn sm" id="save-room-email-btn" title="保存后其他车友打开弹窗会自动带出该拼车邮箱">存为本车默认</button>
+        </div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:6px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <span class="small" style="font-weight:600;">Windows（打开 PowerShell 粘贴回车）</span>
+          <button type="button" class="btn sm cta" data-copy="win-install">复制命令</button>
+        </div>
+        <pre class="code" id="cmd-win-install"></pre>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:6px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <span class="small" style="font-weight:600;">macOS / Linux（打开终端粘贴回车）</span>
+          <button type="button" class="btn sm cta" data-copy="mac-install">复制命令</button>
+        </div>
+        <pre class="code" id="cmd-mac-install"></pre>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:6px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <span class="small muted">卸载命令（Windows PowerShell / macOS 改为 <code>python3 ~/.gemini/ultra-quota-sync/sync.py --uninstall</code>）</span>
+          <button type="button" class="btn sm" data-copy="win-uninst">复制</button>
+        </div>
+        <pre class="code" id="cmd-win-uninst"></pre>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const PALETTE = [
+      { solid: '#5cc6fc', rgba: '92, 198, 252', grad: 'linear-gradient(90deg, #3b82f6, #7ce2ff)' },
+      { solid: '#34d399', rgba: '52, 211, 153', grad: 'linear-gradient(90deg, #10b981, #6ee7b7)' },
+      { solid: '#f59e0b', rgba: '245, 158, 11', grad: 'linear-gradient(90deg, #d97706, #fcd34d)' },
+      { solid: '#a78bfa', rgba: '167, 139, 250', grad: 'linear-gradient(90deg, #8b5cf6, #ddd6fe)' },
+      { solid: '#ec4899', rgba: '236, 72, 153', grad: 'linear-gradient(90deg, #db2777, #f9a8d4)' },
+      { solid: '#06b6d4', rgba: '6, 182, 212', grad: 'linear-gradient(90deg, #0891b2, #67e8f9)' },
+      { solid: '#84cc16', rgba: '132, 204, 22', grad: 'linear-gradient(90deg, #65a30d, #bef264)' },
+      { solid: '#94a3b8', rgba: '148, 163, 184', grad: 'linear-gradient(90deg, #64748b, #cbd5e1)' }
+    ];
+    const STORAGE_KEY = 'agy_pool_room_key';
+    const NICK_KEY = 'agy_pool_nick';
+    const EMAIL_KEY = 'agy_pool_email';
+    const THEME_KEY = 'agy_pool_theme';
+
+    let roomKey = new URLSearchParams(location.search).get('key') || localStorage.getItem(STORAGE_KEY) || '';
+    if (new URLSearchParams(location.search).get('key')) {
+      localStorage.setItem(STORAGE_KEY, roomKey);
+      history.replaceState(null, '', location.pathname);
+    }
+
+    let curWin = '5h';
+    let lastData = null;
+    let morphTimer = null;
+    const baseUrl = location.origin + location.pathname.replace(/\/index\.html$/, '').replace(/\/$/, '');
+    const $ = (id) => document.getElementById(id);
+    const reducedMotion = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    /* Optical mouse-tracking spotlight on faceted panels */
+    document.addEventListener('pointermove', (e) => {
+      const panel = e.target.closest('.optical-panel');
+      if (!panel) return;
+      const r = panel.getBoundingClientRect();
+      panel.style.setProperty('--mx', `${(e.clientX - r.left).toFixed(1)}px`);
+      panel.style.setProperty('--my', `${(e.clientY - r.top).toFixed(1)}px`);
+    }, { passive: true });
+
+    function syncThemeButtons() {
+      const cur = document.documentElement.dataset.theme || 'obsidian';
+      document.querySelectorAll('#theme-tabs button[data-theme-pick]').forEach((b) => {
+        b.classList.toggle('on', b.getAttribute('data-theme-pick') === cur);
+      });
+    }
+    syncThemeButtons();
+
+    $('theme-tabs').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-theme-pick]');
+      if (!btn) return;
+      const next = btn.getAttribute('data-theme-pick');
+      if (document.documentElement.dataset.theme === next) return;
+      document.documentElement.classList.add('theme-morph');
+      clearTimeout(morphTimer);
+      morphTimer = setTimeout(() => document.documentElement.classList.remove('theme-morph'), 380);
+      document.documentElement.dataset.theme = next;
+      try { localStorage.setItem(THEME_KEY, next); } catch (err) {}
+      syncThemeButtons();
+      VialPhysics.impulse(2.6, 0.35);
+      if (lastData) {
+        const cmap = colorMapOf(lastData.members);
+        renderTimeline(lastData.timeline, lastData.members, cmap, false);
+        renderMembers(lastData, cmap, false);
+      }
+    });
+
+    function esc(s) {
+      return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function toast(msg) {
+      const el = document.createElement('div');
+      el.className = 'toast';
+      el.textContent = msg;
+      document.body.appendChild(el);
+      setTimeout(() => {
+        el.classList.add('out');
+        setTimeout(() => el.remove(), 220);
+      }, 2200);
+    }
+
+    function fmtTok(n) {
+      n = Number(n) || 0;
+      if (n >= 1e6) return (n / 1e6).toFixed(2).replace(/\.00$/, '') + 'M';
+      if (n >= 1e3) return (n / 1e3).toFixed(1).replace(/\.0$/, '') + 'k';
+      return String(n);
+    }
+
+    function fmtAgo(ts) {
+      if (!ts) return '从未';
+      const s = Math.max(0, Math.floor(Date.now() / 1000 - ts));
+      if (s < 60) return '刚刚';
+      if (s < 3600) return `${Math.floor(s / 60)} 分钟前`;
+      if (s < 86400) return `${Math.floor(s / 3600)} 小时前`;
+      return `${Math.floor(s / 86400)} 天前`;
+    }
+
+    function dRound(v) {
+      return Number(v || 0).toFixed(1).replace(/\.0$/, '');
+    }
+
+    const metricState = new WeakMap();
+    function animateMetric(el, targetVal, fmtFn, animate = true, duration = 420) {
+      if (!el) return;
+      const to = Number(targetVal) || 0;
+      const prev = metricState.get(el);
+      if (prev && prev.raf) cancelAnimationFrame(prev.raf);
+      if (!animate || reducedMotion()) {
+        el.textContent = fmtFn(to);
+        metricState.set(el, { val: to, raf: 0 });
+        return;
+      }
+      const from = prev ? prev.val : 0;
+      if (Math.abs(to - from) < 0.001) {
+        el.textContent = fmtFn(to);
+        metricState.set(el, { val: to, raf: 0 });
+        return;
+      }
+      const t0 = performance.now();
+      const state = { val: from, raf: 0 };
+      const tick = (now) => {
+        const p = Math.min(1, (now - t0) / duration);
+        const eased = 1 - Math.pow(1 - p, 3);
+        const cur = from + (to - from) * eased;
+        state.val = cur;
+        el.textContent = fmtFn(p >= 1 ? to : cur);
+        if (p < 1) {
+          state.raf = requestAnimationFrame(tick);
+        } else {
+          state.val = to;
+          state.raf = 0;
+        }
+      };
+      metricState.set(el, state);
+      state.raf = requestAnimationFrame(tick);
+    }
+
+    async function api(path, body = null) {
+      const res = await fetch(`${baseUrl}${path}`, {
+        method: body ? 'POST' : 'GET',
+        headers: {
+          'Authorization': `Bearer ${roomKey}`,
+          ...(body ? { 'Content-Type': 'application/json' } : {}),
+        },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      if (res.status === 401) {
+        $('auth-modal').hidden = false;
+        throw new Error('需要口令');
+      }
+      const j = await res.json();
+      if (!res.ok) throw new Error(j.error || `HTTP ${res.status}`);
+      return j;
+    }
+
+    function colorMapOf(members) {
+      const map = {};
+      members.forEach((m, i) => { map[m.member_id] = PALETTE[i % PALETTE.length]; });
+      return map;
+    }
+
+    /* Interactive Physics Borosilicate Quota Vial */
+    const VialPhysics = (() => {
+      const SVG_NS = 'http://www.w3.org/2000/svg';
+      const X0 = 14, X1 = 54, BOT = 164, TOP_Y = 18, MAX_H = 142;
+      let targetPct = 68;
+      let level = 68;
+      let tilt = 0, targetTilt = 0, tiltVel = 0;
+      let sloshAmp = 0, sloshVel = 0;
+      let phase = 0;
+      let lastT = performance.now();
+      const bubbles = Array.from({ length: 7 }, (_, i) => ({
+        x: 19 + ((i * 11) % 30),
+        y: 160 - i * 18,
+        r: 1.1 + (i % 3) * 0.45,
+        speed: 13 + (i % 4) * 3.5,
+        wobble: i * 1.4,
+        op: 0.20 + (i % 3) * 0.08,
+        burst: false,
+        el: null,
+      }));
+
+      function buildWave(yBase, phaseOff, amp, tiltPx) {
+        let d = `M ${X0} ${BOT}`;
+        let glint = '';
+        const steps = 8;
+        for (let i = 0; i <= steps; i++) {
+          const t = i / steps;
+          const x = X0 + t * (X1 - X0);
+          const waveY = Math.sin(phase + phaseOff + t * 5.0) * amp;
+          const tiltY = (t - 0.5) * tiltPx;
+          const y = Math.min(BOT - 1, Math.max(TOP_Y - 2, yBase + waveY + tiltY));
+          d += ` L ${x.toFixed(1)} ${y.toFixed(1)}`;
+          glint += `${i === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)} `;
+        }
+        d += ` L ${X1} ${BOT} Z`;
+        return { d, glint };
+      }
+
+      function ensureBubbleEl(b) {
+        const g = $('vial-bubbles');
+        if (!g || b.el) return;
+        const c = document.createElementNS(SVG_NS, 'circle');
+        c.setAttribute('fill', '#ffffff');
+        c.setAttribute('r', b.r.toFixed(2));
+        g.appendChild(c);
+        b.el = c;
+      }
+
+      function spawnBurst(count = 6) {
+        const yBase = TOP_Y + (1 - Math.max(0, Math.min(100, level)) / 100) * MAX_H;
+        const g = $('vial-bubbles');
+        if (!g || level < 5) return;
+        for (let i = 0; i < count; i++) {
+          if (bubbles.length > 16) break;
+          const c = document.createElementNS(SVG_NS, 'circle');
+          const r = 1.0 + Math.random() * 1.5;
+          c.setAttribute('fill', '#ffffff');
+          c.setAttribute('r', r.toFixed(2));
+          g.appendChild(c);
+          bubbles.push({
+            x: 18 + Math.random() * 32,
+            y: Math.min(158, yBase + 16 + Math.random() * Math.max(12, 155 - yBase)),
+            r,
+            speed: 24 + Math.random() * 20,
+            wobble: Math.random() * 6.28,
+            op: 0.35 + Math.random() * 0.25,
+            burst: true,
+            el: c,
+          });
+        }
+      }
+
+      function step(now) {
+        const dt = Math.min(0.05, Math.max(0.001, (now - lastT) / 1000));
+        lastT = now;
+
+        const rm = reducedMotion();
+        if (rm) {
+          level = targetPct;
+          tilt = 0;
+          sloshAmp = 0;
+        } else {
+          level += (targetPct - level) * Math.min(1, dt * 10);
+          const tiltF = (targetTilt - tilt) * 180 - tiltVel * 14;
+          tiltVel += tiltF * dt;
+          tilt += tiltVel * dt;
+
+          const sloshF = -sloshAmp * 34 - sloshVel * 3.6;
+          sloshVel += sloshF * dt;
+          sloshAmp += sloshVel * dt;
+          phase += dt * 3.6;
+        }
+
+        const clamped = Math.max(0, Math.min(100, level));
+        const fillH = clamped <= 0.3 ? 3 : Math.max(4, (clamped / 100) * MAX_H);
+        const yBase = TOP_Y + (MAX_H - fillH);
+        const tiltOffset = Math.max(-7, Math.min(7, tilt * 0.6 + sloshAmp * 0.45));
+        const frontAmp = rm ? 0 : (1.15 + Math.min(6.5, Math.abs(sloshAmp) * 0.55));
+
+        const front = buildWave(yBase, 0, frontAmp, tiltOffset);
+        const back = buildWave(yBase - 0.8, 2.3, frontAmp * 0.85, -tiltOffset * 0.45);
+
+        const wf = $('vial-wave-front');
+        const wb = $('vial-wave-back');
+        const wg = $('vial-surface-glint');
+        const svg = $('vial-svg');
+        if (wf) wf.setAttribute('d', front.d);
+        if (wb) wb.setAttribute('d', back.d);
+        if (wg) wg.setAttribute('d', front.glint);
+        if (svg && !rm) svg.style.transform = `rotate(${tilt.toFixed(2)}deg)`;
+
+        for (let i = bubbles.length - 1; i >= 0; i--) {
+          const b = bubbles[i];
+          ensureBubbleEl(b);
+          if (!b.el) continue;
+          if (!rm) {
+            b.y -= b.speed * dt;
+            b.wobble += dt * 2.4;
+          }
+          const visible = b.y > yBase + 5 && clamped > 6;
+          if (!visible && b.y <= yBase + 5) {
+            if (b.burst) {
+              b.el.remove();
+              bubbles.splice(i, 1);
+              continue;
+            }
+            b.y = 158;
+            b.x = 19 + Math.random() * 30;
+          }
+          const bx = Math.max(17, Math.min(51, b.x + Math.sin(b.wobble) * 1.4));
+          b.el.setAttribute('cx', bx.toFixed(1));
+          b.el.setAttribute('cy', b.y.toFixed(1));
+          b.el.setAttribute('fill-opacity', visible ? b.op.toFixed(2) : '0');
+        }
+
+        requestAnimationFrame(step);
+      }
+
+      requestAnimationFrame(step);
+
+      return {
+        setTarget(pct, fromUser = false) {
+          const next = Math.max(0, Math.min(100, Number(pct) || 0));
+          const delta = next - targetPct;
+          targetPct = next;
+          if (Math.abs(delta) > 0.2) {
+            sloshVel += Math.max(-18, Math.min(18, delta * 0.45)) * (fromUser ? 0.65 : 1);
+          }
+        },
+        setTilt(deg) { targetTilt = Math.max(-9, Math.min(9, deg)); },
+        impulse(sloshKick = 8, tiltKick = 0) {
+          sloshVel += sloshKick;
+          tiltVel += tiltKick;
+        },
+        shake() {
+          const dir = Math.random() > 0.5 ? 1 : -1;
+          sloshVel += dir * 28;
+          tiltVel += dir * 68;
+          spawnBurst(6);
+        }
+      };
+    })();
+
+    function updateVial(pct, fromUser = false) {
+      const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
+      VialPhysics.setTarget(clamped, fromUser);
+      const stopTop = $('vial-stop-top');
+      const stopBot = $('vial-stop-bot');
+      if (clamped <= 25) {
+        stopTop.setAttribute('stop-color', 'var(--red)');
+        stopBot.setAttribute('stop-color', '#991b1b');
+      } else if (clamped <= 45) {
+        stopTop.setAttribute('stop-color', 'var(--amber)');
+        stopBot.setAttribute('stop-color', '#b45309');
+      } else {
+        stopTop.setAttribute('stop-color', 'var(--vial-top)');
+        stopBot.setAttribute('stop-color', 'var(--vial-bot)');
+      }
+    }
+
+    /* Interactive Vial Pointer Physics (Hover Tilt + Click Shake + Vertical Drag Calibrate) */
+    (() => {
+      const wrap = $('vial-wrap');
+      const svg = $('vial-svg');
+      if (!wrap || !svg) return;
+      let dragging = false;
+      let moved = false;
+      let startY = 0;
+      let startPct = 68;
+      let lastX = 0;
+
+      wrap.addEventListener('pointermove', (e) => {
+        if (dragging) return;
+        const r = wrap.getBoundingClientRect();
+        const relX = (e.clientX - r.left) / Math.max(1, r.width) - 0.5;
+        VialPhysics.setTilt(relX * 13);
+        const vx = e.clientX - lastX;
+        lastX = e.clientX;
+        if (Math.abs(vx) > 2) VialPhysics.impulse(Math.max(-6, Math.min(6, vx * 0.25)), 0);
+      });
+      wrap.addEventListener('pointerleave', () => {
+        if (!dragging) VialPhysics.setTilt(0);
+      });
+
+      svg.addEventListener('pointerdown', (e) => {
+        dragging = true;
+        moved = false;
+        startY = e.clientY;
+        startPct = Number($('pool-slider').value) || 0;
+        wrap.classList.add('is-dragging');
+        svg.setPointerCapture(e.pointerId);
+      });
+      svg.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        const dy = startY - e.clientY;
+        if (Math.abs(dy) > 4) moved = true;
+        if (!moved) return;
+        const nextPct = Math.round(Math.max(0, Math.min(100, startPct + dy * 0.72)));
+        const slider = $('pool-slider');
+        if (Number(slider.value) !== nextPct) {
+          slider.value = String(nextPct);
+          $('slider-val-lbl').textContent = `${nextPct}%`;
+          const poolLbl = $('pool-pct-lbl');
+          poolLbl.textContent = `${nextPct}%`;
+          poolLbl.classList.toggle('low', nextPct <= 25);
+          updateVial(nextPct, true);
+          updateRemainingGauge(nextPct);
+        }
+      });
+      const finishDrag = () => {
+        if (!dragging) return;
+        dragging = false;
+        wrap.classList.remove('is-dragging');
+        VialPhysics.setTilt(0);
+        if (!moved) {
+          VialPhysics.shake();
+        } else {
+          toast(`已预览 ${$('pool-slider').value}% 水位，点击右侧「同步」生效`);
+        }
+      };
+      svg.addEventListener('pointerup', finishDrag);
+      svg.addEventListener('pointercancel', finishDrag);
+    })();
+
+    /* Cross-panel member hover highlighting */
+    function setLinkedMember(mid) {
+      document.querySelectorAll('[data-mid].is-linked').forEach((el) => el.classList.remove('is-linked'));
+      if (!mid) return;
+      document.querySelectorAll(`[data-mid="${CSS.escape(mid)}"]`).forEach((el) => el.classList.add('is-linked'));
+    }
+    ['members-list', 'pool-share-list'].forEach((id) => {
+      const el = $(id);
+      if (!el) return;
+      el.addEventListener('pointerover', (e) => {
+        const hit = e.target.closest('[data-mid]');
+        if (hit) setLinkedMember(hit.getAttribute('data-mid'));
+      });
+      el.addEventListener('pointerleave', () => setLinkedMember(null));
+    });
+
+    function updateRemainingGauge(remPct, usedPctOpt = null) {
+      const clamped = Math.max(0, Math.min(100, Number(remPct) || 0));
+      const usedPct = usedPctOpt != null
+        ? Math.max(0, Number(usedPctOpt) || 0)
+        : Math.max(0, Math.round((100 - clamped) * 10) / 10);
+      const colorVar = clamped <= 25 ? 'var(--red)' : (clamped <= 45 ? 'var(--amber)' : 'var(--accent)');
+      const grad = clamped <= 25
+        ? 'linear-gradient(90deg, #dc2626, #f87171)'
+        : (clamped <= 45
+          ? 'linear-gradient(90deg, #d97706, #fbbf24)'
+          : 'linear-gradient(90deg, var(--vial-bot), var(--vial-top))');
+
+      $('pool-ratio-lbl').innerHTML =
+        `<span style="color:${colorVar}">剩余 ${dRound(clamped)}%</span> <span class="faint" style="font-weight:500;">· 已用 ${dRound(usedPct)}%</span>`;
+
+      const fill = $('pool-rem-fill');
+      if (fill) {
+        fill.style.width = `${clamped.toFixed(1)}%`;
+        fill.style.background = grad;
+      }
+    }
+
+    function renderPoolDistribution(data, cmap) {
+      const members = data.members;
+      const remPct = data.meta.win_pool_rem_pct ?? 100;
+      const usedTotalPct = data.meta.win_pool_used_pct ?? Math.max(0, Math.round((100 - remPct) * 10) / 10);
+
+      updateRemainingGauge(remPct, usedTotalPct);
+
+      const activeMembers = members.filter((m) => (m.units || 0) > 0 || (m.pool_used_pct || 0) > 0);
+      const totalShareSum = activeMembers.reduce((s, m) => s + (m.share_pct || 0), 0);
+      const shareNorm = totalShareSum > 0 ? (100 / totalShareSum) : 0;
+
+      const miniSegs = activeMembers.length > 0 && totalShareSum > 0
+        ? `<div class="share-mini-bar" title="成员队内消耗比例">${activeMembers.map((m) => {
+            const w = ((m.share_pct || 0) * shareNorm).toFixed(2);
+            return `<span data-mid="${esc(m.member_id)}" style="width:${w}%;background:${cmap[m.member_id].grad}" title="${esc(m.member_name)}: 总池 ${m.pool_used_pct}%（队内 ${m.share_pct}%）"></span>`;
+          }).join('')}</div>`
+        : '';
+
+      const memberRows = members.slice(0, 8).map((m) => `
+        <div class="share-row" data-mid="${esc(m.member_id)}">
+          <span class="share-left">
+            <i class="swatch" style="background:${cmap[m.member_id].solid}"></i>
+            <span>${esc(m.member_name)}${m.device_count > 1 ? ` <span class="faint">(${m.device_count}台)</span>` : ''}${m.paused ? ' <span class="faint">(私人号)</span>' : ''}</span>
+          </span>
+          <span class="mono muted">${m.pool_used_pct}%${m.pool_used_pct > 0 ? ` <span class="faint">(${m.share_pct}%)</span>` : ''}</span>
+        </div>
+      `).join('');
+
+      $('pool-share-list').innerHTML = `
+        <div class="share-row" style="padding-top:0;padding-bottom:2px;">
+          <span class="small muted">成员总池占用</span>
+          <span class="mono small" style="font-weight:650;">共 ${dRound(usedTotalPct)}%</span>
+        </div>
+        ${miniSegs}
+        ${memberRows}
+      `;
+    }
+
+    function renderTimeline(timeline, members, cmap, animateDraw = false) {
+      const box = $('timeline-box');
+      if (!timeline || !timeline.length) {
+        $('chart-peak-lbl').textContent = '暂无分段记录';
+        box.innerHTML = `<div class="small faint" style="padding:65px 0;text-align:center;">暂无消耗曲线数据</div>`;
+        return;
+      }
+
+      const maxVal = Math.max(0.5, ...timeline.map((t) => Number(t.total) || 0));
+      let peakIdx = 0;
+      timeline.forEach((t, i) => {
+        if ((Number(t.total) || 0) >= (Number(timeline[peakIdx].total) || 0)) peakIdx = i;
+      });
+      const peakSlot = timeline[peakIdx];
+      $('chart-peak-lbl').textContent = peakSlot.total > 0
+        ? `峰值时段 ${peakSlot.label} · ${peakSlot.total} 等效点（错峰参考）`
+        : '近段时间无峰谷波动';
+
+      const topMember = members.slice().sort((a, b) => (b.units || 0) - (a.units || 0))[0];
+      const W = 920, H = 176;
+      const padL = 32, padR = 14, padT = 32, padB = 24;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+      const n = timeline.length;
+      const xOf = (i) => n === 1 ? padL + plotW / 2 : padL + (i / (n - 1)) * plotW;
+      const yOf = (v) => padT + plotH - (Math.max(0, Number(v) || 0) / maxVal) * plotH;
+
+      const pts = timeline.map((t, i) => [xOf(i), yOf(t.total)]);
+      const lineD = pts.map(([x, y], i) => `${i === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`).join(' ');
+      const areaD = `${lineD} L ${pts[pts.length - 1][0].toFixed(1)} ${(padT + plotH).toFixed(1)} L ${pts[0][0].toFixed(1)} ${(padT + plotH).toFixed(1)} Z`;
+
+      let topLineD = '';
+      if (topMember) {
+        topLineD = timeline.map((t, i) => {
+          const v = (t.by_member && t.by_member[topMember.member_id]) || 0;
+          return `${i === 0 ? 'M' : 'L'} ${xOf(i).toFixed(1)} ${yOf(v).toFixed(1)}`;
+        }).join(' ');
+      }
+
+      const gridTicks = [1, 0.66, 0.33, 0].map((ratio) => {
+        const val = (maxVal * ratio).toFixed(1).replace(/\.0$/, '');
+        const y = (padT + plotH * (1 - ratio)).toFixed(1);
+        return `
+          <line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="${ratio === 0 ? 'var(--axis-line)' : 'var(--grid-line)'}" stroke-width="1"/>
+          <text x="0" y="${Number(y) + 4}" fill="var(--fg-3)" font-size="10.5" font-family="ui-monospace, monospace">${val}</text>
+        `;
+      }).join('');
+
+      const xLabels = timeline.map((slot, idx) => {
+        const show = n <= 12 || idx % Math.ceil(n / 8) === 0 || idx === n - 1;
+        if (!show) return '';
+        const fill = idx === peakIdx && peakSlot.total > 0 ? 'var(--fg)' : 'var(--fg-3)';
+        return `<text x="${xOf(idx).toFixed(1)}" y="${H - 5}" text-anchor="middle" fill="${fill}" font-size="10.5" font-family="ui-monospace, monospace">${esc(slot.label)}</text>`;
+      }).join('');
+
+      let peakMarkup = '';
+      if (peakSlot.total > 0) {
+        const [px, py] = pts[peakIdx];
+        const boxW = 112;
+        const clampedX = Math.max(padL, Math.min(W - padR - boxW, px - boxW / 2));
+        const boxY = Math.max(2, py - 28);
+        peakMarkup = `
+          <g id="tel-peak" class="${animateDraw ? 'tel-peak-enter' : ''}">
+            <line x1="${px.toFixed(1)}" y1="${py.toFixed(1)}" x2="${px.toFixed(1)}" y2="${(padT + plotH).toFixed(1)}" stroke="var(--accent)" stroke-width="1" stroke-dasharray="2 3" opacity="0.65"/>
+            <circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="4.5" fill="var(--accent)" stroke="var(--card-bg)" stroke-width="2"/>
+            <rect x="${clampedX.toFixed(1)}" y="${boxY.toFixed(1)}" width="${boxW}" height="20" rx="5" fill="var(--tip-bg)" stroke="var(--border-strong)"/>
+            <text x="${(clampedX + boxW / 2).toFixed(1)}" y="${(boxY + 13.5).toFixed(1)}" text-anchor="middle" fill="var(--tip-fg)" font-size="10.5" font-family="ui-monospace, monospace">${esc(peakSlot.label)} · ${peakSlot.total} 点</text>
+          </g>
+        `;
+      }
+
+      const hoverCols = timeline.map((slot, i) => {
+        const [px, py] = pts[i];
+        const tips = members
+          .filter((m) => (slot.by_member && slot.by_member[m.member_id] || 0) > 0)
+          .map((m) => `${esc(m.member_name)}: ${slot.by_member[m.member_id]} 点`)
+          .join('<br>') || '无调用';
+        return `<div class="slot-hit" data-px="${px.toFixed(1)}" data-py="${py.toFixed(1)}"><div class="b-tip"><b>${esc(slot.label)}</b> · 共 ${slot.total} 点<br>${tips}</div></div>`;
+      }).join('');
+
+      box.innerHTML = `
+        <svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" preserveAspectRatio="none" style="display:block;overflow:visible;">
+          <defs>
+            <linearGradient id="tel-area-grad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.32"/>
+              <stop offset="100%" stop-color="var(--accent)" stop-opacity="0.0"/>
+            </linearGradient>
+          </defs>
+          ${gridTicks}
+          <path id="tel-area" class="${animateDraw ? 'tel-area-enter' : ''}" d="${areaD}" fill="url(#tel-area-grad)"/>
+          <path id="tel-main-line" d="${lineD}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" style="filter:drop-shadow(0 0 6px var(--accent-soft));"/>
+          ${topLineD ? `<path d="${topLineD}" fill="none" stroke="var(--green)" stroke-width="1.3" stroke-dasharray="3 3" opacity="0.8"/>` : ''}
+          ${peakMarkup}
+          <line id="chart-cursor-line" x1="0" y1="${padT}" x2="0" y2="${padT + plotH}" stroke="var(--accent)" stroke-width="1" stroke-dasharray="3 3" opacity="0" pointer-events="none"/>
+          <circle id="chart-cursor-dot" cx="0" cy="0" r="4.5" fill="var(--accent)" stroke="var(--card-bg)" stroke-width="2" opacity="0" pointer-events="none"/>
+          ${xLabels}
+        </svg>
+        <div class="chart-hover-layer">${hoverCols}</div>
+      `;
+
+      const mainLine = $('tel-main-line');
+      if (animateDraw && mainLine && !reducedMotion()) {
+        try {
+          const len = mainLine.getTotalLength();
+          mainLine.style.setProperty('--line-len', String(Math.ceil(len)));
+          mainLine.classList.add('tel-draw');
+        } catch (e) {}
+      }
+
+      const layer = box.querySelector('.chart-hover-layer');
+      const curLine = $('chart-cursor-line');
+      const curDot = $('chart-cursor-dot');
+      if (layer && curLine && curDot) {
+        layer.addEventListener('pointerover', (e) => {
+          const hit = e.target.closest('.slot-hit');
+          if (!hit) return;
+          const px = hit.getAttribute('data-px');
+          const py = hit.getAttribute('data-py');
+          curLine.setAttribute('x1', px);
+          curLine.setAttribute('x2', px);
+          curLine.setAttribute('opacity', '0.7');
+          curDot.setAttribute('cx', px);
+          curDot.setAttribute('cy', py);
+          curDot.setAttribute('opacity', '1');
+        });
+        layer.addEventListener('pointerleave', () => {
+          curLine.setAttribute('opacity', '0');
+          curDot.setAttribute('opacity', '0');
+        });
+      }
+    }
+
+    function renderMembers(data, cmap, animateRows = false) {
+      const list = $('members-list');
+      const fairPct = data.meta.fair_pool_pct || 25;
+      $('members-fair-note').textContent = `按人均 ${fairPct}% 份额计算 · 切工晶体进度与键帽明细`;
+
+      if (!data.members.length) {
+        list.innerHTML = `<div class="small muted" style="padding:18px;">暂无成员上报。点击右上角「接入本机客户端」复制一行命令执行即可。</div>`;
+        return;
+      }
+
+      const curTheme = document.documentElement.dataset.theme || 'obsidian';
+      const isLight = curTheme === 'crystal' || curTheme === 'alabaster';
+      const fillAlpha = isLight ? ['0.10', '0.03'] : ['0.16', '0.05'];
+
+      list.innerHTML = data.members.map((m, idx) => {
+        const pUsed = m.personal_used_pct ?? 0;
+        const pRem = m.personal_rem_pct ?? 100;
+        const overQuota = pUsed > 100;
+        const nearQuota = pUsed >= 80 && pUsed <= 100;
+        const bigCtx = m.max_ctx_tokens >= 220000;
+        const baseColor = cmap[m.member_id];
+        const barRgb = overQuota ? '239, 68, 68' : (nearQuota ? '245, 158, 11' : baseColor.rgba);
+        const barGrad = overQuota ? 'linear-gradient(90deg, #dc2626, #f87171)' : (nearQuota ? 'linear-gradient(90deg, #d97706, #fbbf24)' : baseColor.grad);
+        const textAccent = overQuota ? 'var(--red)' : (nearQuota ? 'var(--amber)' : 'var(--fg)');
+        const quotaBadge = overQuota
+          ? `<span class="badge danger">超额 ${pUsed}%</span>`
+          : `<span class="badge ${nearQuota ? 'warn' : 'neutral'}">份额已用 ${pUsed}% · 剩 ${pRem}%</span>`;
+        const modelsHtml = m.models.length
+          ? m.models.map((x) => `<span class="keycap">${esc(x.model)} · ${x.steps}步 (${x.units}点)</span>`).join('')
+          : `<span class="small faint">本窗口无拼车号消耗</span>`;
+        const rawIdsAttr = esc((m.member_ids && m.member_ids.length ? m.member_ids : [m.member_id]).join(','));
+        const enterStyle = animateRows ? ` style="--enter-delay:${Math.min(idx, 8) * 45}ms"` : '';
+
+        return `
+          <div class="bar-row${m.paused ? ' is-paused' : ''}${animateRows ? ' is-enter' : ''}" data-mid="${esc(m.member_id)}"${enterStyle}>
+            <div class="bar-fill" style="width:${Math.min(100, pUsed)}%;background:linear-gradient(90deg, rgba(${barRgb}, ${fillAlpha[0]}), rgba(${barRgb}, ${fillAlpha[1]}));"></div>
+            <div class="bar-content">
+              <div class="bar-top">
+                <div class="m-left">
+                  <span class="dot${m.online ? ' on' : ''}" title="${m.online ? '近期活跃' : '离线'}"></span>
+                  <span class="m-name">${esc(m.member_name)}</span>
+                  <span class="m-meta">${esc(m.client_os || 'Client')}${m.account_hint ? ` · ${esc(m.account_hint)}` : ''} · ${fmtAgo(m.last_seen)}</span>
+                  ${quotaBadge}
+                  ${m.paused ? `<span class="badge warn">私人号豁免</span>` : ''}
+                </div>
+                <div class="m-right">
+                  <span class="m-pct mono" style="color:${textAccent}" title="占整个谷歌账号总池 100% 的消耗比例 / 你的个人分摊上限">已用总池 ${m.pool_used_pct}% / ${fairPct}%</span>
+                  <button type="button" class="btn sm ${m.paused ? 'green' : 'amber'}" data-pause-id="${esc(m.member_id)}" data-member-ids="${rawIdsAttr}" data-paused="${m.paused ? '1' : '0'}">${m.paused ? '恢复记账' : '手动暂停'}</button>
+                  <button type="button" class="btn sm" data-del-id="${esc(m.member_id)}" data-member-ids="${rawIdsAttr}" data-dev-count="${m.device_count || 1}" data-del-name="${esc(m.member_name)}">删除</button>
+                </div>
+              </div>
+              <div class="crystal-track" title="个人配额进度：${pUsed}%（占总池 ${m.pool_used_pct}% / 个人上限 ${fairPct}%）">
+                <div class="crystal-fill" style="width:${Math.min(100, pUsed)}%;background:${barGrad};"></div>
+              </div>
+              <div class="bar-bottom">
+                <div class="m-stats mono">
+                  <span>等效点 <b>${m.units.toFixed(1)}</b> (${m.share_pct}%)</span>
+                  <span>步数 <b>${m.steps}</b>${m.exempt_steps ? ` (豁免 ${m.exempt_steps})` : ''}</span>
+                  <span>新输入 <b>${fmtTok(m.input_tokens)}</b></span>
+                  <span>输出 <b>${fmtTok(m.output_tokens)}</b></span>
+                  <span>缓存 <b>${fmtTok(m.cache_read_tokens)}</b> (${m.cache_hit_pct}%)</span>
+                  ${bigCtx ? `<span style="color:var(--red)">峰值上下文 ${fmtTok(m.max_ctx_tokens)} (/compact)</span>` : `<span>上下文 <b>${fmtTok(m.max_ctx_tokens)}</b></span>`}
+                </div>
+                <div class="m-chips">${modelsHtml}</div>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      list.querySelectorAll('[data-pause-id]').forEach((btn) => {
+        btn.onclick = async () => {
+          const mids = (btn.getAttribute('data-member-ids') || '').split(',').filter(Boolean);
+          const mid = mids[0] || btn.getAttribute('data-pause-id');
+          const cur = btn.getAttribute('data-paused') === '1';
+          try {
+            await api('/api/member/pause', { member_id: mid, member_ids: mids, paused: !cur });
+            toast(!cur ? '已暂停该成员记账' : '已恢复记账');
+            load(false);
+          } catch (e) { toast(e.message); }
+        };
+      });
+
+      list.querySelectorAll('[data-del-id]').forEach((btn) => {
+        btn.onclick = async () => {
+          const mids = (btn.getAttribute('data-member-ids') || '').split(',').filter(Boolean);
+          const mid = mids[0] || btn.getAttribute('data-del-id');
+          const devCount = Number(btn.getAttribute('data-dev-count') || 1);
+          const mname = btn.getAttribute('data-del-name') || mid;
+          const msg = devCount > 1
+            ? `确定删除成员「${mname}」名下 ${devCount} 台设备及其统计记录吗？`
+            : `确定删除成员「${mname}」及其统计记录吗？`;
+          if (!confirm(msg)) return;
+          try {
+            await api('/api/member/delete', { member_id: mid, member_ids: mids });
+            toast(`已删除成员「${mname}」`);
+            load(false);
+          } catch (e) { toast(e.message); }
+        };
+      });
+    }
+
+    async function load(animate = true) {
+      if (!roomKey) {
+        $('auth-modal').hidden = false;
+        return;
+      }
+      const refreshBtn = $('refresh-btn');
+      refreshBtn.classList.add('is-loading');
+      try {
+        const d = await api(`/api/summary?window=${curWin}`);
+        lastData = d;
+        $('auth-modal').hidden = true;
+
+        const seats = d.meta.seat_count || 4;
+        const fairPct = d.meta.fair_pool_pct || Math.round(100 / seats);
+        $('seat-sel').value = String(seats);
+        $('fair-share-lbl').textContent = `${seats} 人车 · 人均 ${fairPct}%`;
+        const winText = curWin === '5h' ? '近 5h' : (curWin === '7d' ? '近 7d' : '近 24h');
+        const winLong = curWin === '5h' ? '近 5 小时' : (curWin === '7d' ? '近 7 天' : '近 24 小时');
+        $('win-badge-lbl').textContent = winText;
+        $('win-badge-side').textContent = winLong;
+
+        const liveRem = d.meta.win_pool_rem_pct ?? 100;
+        const poolLbl = $('pool-pct-lbl');
+        poolLbl.classList.toggle('low', liveRem <= 25);
+        animateMetric(poolLbl, liveRem, (v) => `${dRound(v)}%`, animate);
+        updateVial(liveRem);
+
+        $('calib-panel-title').textContent = curWin === '7d' ? '7 天周池光学校准 & 分布' : '5h 余量光学校准 & 总池分布';
+
+        $('pool-slider').value = String(Math.round(liveRem));
+        $('slider-val-lbl').textContent = `${Math.round(liveRem)}%`;
+        const anchorBadge = $('anchor-meta');
+        if (d.meta.is_calibrated) {
+          anchorBadge.textContent = `${d.meta.win_updated_by || '成员'} · ${fmtAgo(d.meta.win_updated_at)}`;
+          $('anchor-delta').textContent = `已按校准换算约 ${d.meta.window_upp} 点 ≈ 1%（实时扣减）`;
+        } else {
+          anchorBadge.textContent = '默认估算';
+          $('anchor-delta').textContent = `按 ${d.meta.window_upp} 点 ≈ 1% 估算，右侧同步余量即可精准校准`;
+        }
+
+        animateMetric($('total-units-lbl'), d.meta.win_pool_used_pct, (v) => `${v.toFixed(1)}%`, animate);
+        $('total-units-sub').textContent = `共 ${d.totals.units.toFixed(1)} 点 · 每人预算约 ${d.meta.fair_units_budget} 点`;
+        animateMetric($('kpi-steps'), d.totals.steps, (v) => String(Math.round(v)), animate);
+        $('kpi-out').textContent = fmtTok(d.totals.output_tokens);
+        $('kpi-in').textContent = fmtTok(d.totals.input_tokens);
+
+        const hit = d.totals.cache_hit_pct ?? 0;
+        animateMetric($('kpi-cache'), hit, (v) => `${dRound(v)}%`, animate);
+        const cb = $('cache-badge');
+        if (hit >= 70) { cb.textContent = '健康'; cb.className = 'badge ok'; }
+        else if (hit >= 40) { cb.textContent = '一般'; cb.className = 'badge warn'; }
+        else { cb.textContent = '偏低'; cb.className = 'badge danger'; }
+
+        $('server-time-lbl').textContent = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+
+        const cmap = colorMapOf(d.members);
+        renderPoolDistribution(d, cmap);
+        renderTimeline(d.timeline, d.members, cmap, animate);
+        renderMembers(d, cmap, animate);
+      } catch (e) {
+        if (e.message !== '需要口令') toast(e.message);
+      } finally {
+        refreshBtn.classList.remove('is-loading');
+      }
+    }
+
+    function updateSetupCommands() {
+      const nick = ($('setup-name-in').value.trim() || 'Member').replace(/["'`$]/g, '');
+      const email = ($('setup-email-in').value.trim()).replace(/["'`$]/g, '');
+      localStorage.setItem(NICK_KEY, nick);
+      if (email) localStorage.setItem(EMAIL_KEY, email);
+      const winEmailArg = email ? ` -CarpoolEmail "${email}"` : '';
+      const macEmailArg = email ? ` --email "${email}"` : '';
+      $('cmd-win-install').textContent =
+        `irm "${baseUrl}/sync.ps1" -OutFile "$env:TEMP\\agy_sync.ps1"; powershell -ExecutionPolicy Bypass -File "$env:TEMP\\agy_sync.ps1" -Server "${baseUrl}" -Key "${roomKey}" -Name "${nick}"${winEmailArg} -Install`;
+      $('cmd-mac-install').textContent =
+        `curl -fsSL "${baseUrl}/sync.py" -o /tmp/agy_sync.py && python3 /tmp/agy_sync.py --server "${baseUrl}" --key "${roomKey}" --name "${nick}"${macEmailArg} --install`;
+      $('cmd-win-uninst').textContent =
+        `powershell -ExecutionPolicy Bypass -File "$HOME\\.gemini\\ultra-quota-sync\\sync.ps1" -Uninstall`;
+    }
+
+    $('win-tabs').addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-win]');
+      if (!b) return;
+      curWin = b.getAttribute('data-win');
+      document.querySelectorAll('#win-tabs button').forEach((x) => x.classList.toggle('on', x === b));
+      load(true);
+    });
+
+    $('refresh-btn').onclick = () => load(true);
+    document.querySelector('.prism-logo')?.addEventListener('click', () => {
+      VialPhysics.shake();
+      load(true);
+    });
+    $('pool-slider').oninput = () => {
+      const v = $('pool-slider').value;
+      $('slider-val-lbl').textContent = `${v}%`;
+      const poolLbl = $('pool-pct-lbl');
+      poolLbl.textContent = `${v}%`;
+      poolLbl.classList.toggle('low', Number(v) <= 25);
+      updateVial(v, true);
+      updateRemainingGauge(Number(v));
+    };
+
+    $('seat-sel').onchange = async () => {
+      try {
+        await api('/api/meta', { seat_count: Number($('seat-sel').value) });
+        toast('已更新拼车席位数');
+        load(false);
+      } catch (e) { toast(e.message); }
+    };
+
+    $('save-pool-btn').onclick = async () => {
+      try {
+        const nick = localStorage.getItem(NICK_KEY) || '成员';
+        const targetWin = curWin === '7d' ? '7d' : '5h';
+        await api('/api/meta', { window: targetWin, pool_remaining_pct: Number($('pool-slider').value), updated_by: nick });
+        toast(`已同步 ${targetWin === '7d' ? '7 天周池' : '5h 限流池'} 余量`);
+        VialPhysics.shake();
+        load(false);
+      } catch (e) { toast(e.message); }
+    };
+
+    $('reset-pool-btn').onclick = async () => {
+      try {
+        const targetWin = curWin === '7d' ? '7d' : '5h';
+        await api('/api/meta', { window: targetWin, pool_remaining_pct: null });
+        toast(`已重置 ${targetWin === '7d' ? '7 天周池' : '5h 限流池'} 为自动估算`);
+        load(false);
+      } catch (e) { toast(e.message); }
+    };
+
+    $('auth-submit-btn').onclick = () => {
+      const v = $('room-key-in').value.trim();
+      if (!v) return;
+      roomKey = v;
+      localStorage.setItem(STORAGE_KEY, v);
+      load(true);
+    };
+    $('room-key-in').onkeydown = (e) => { if (e.key === 'Enter') $('auth-submit-btn').click(); };
+
+    $('open-setup-btn').onclick = () => {
+      $('setup-name-in').value = localStorage.getItem(NICK_KEY) || '';
+      $('setup-email-in').value = localStorage.getItem(EMAIL_KEY) || lastData?.meta?.default_carpool_email || '';
+      updateSetupCommands();
+      $('setup-modal').hidden = false;
+    };
+    $('close-setup-btn').onclick = () => { $('setup-modal').hidden = true; };
+    $('setup-name-in').oninput = updateSetupCommands;
+    $('setup-email-in').oninput = updateSetupCommands;
+    $('save-room-email-btn').onclick = async () => {
+      try {
+        await api('/api/meta', { default_carpool_email: $('setup-email-in').value.trim() });
+        toast('已存为本车默认拼车邮箱');
+        load(false);
+      } catch (e) { toast(e.message); }
+    };
+
+    document.querySelectorAll('[data-copy]').forEach((btn) => {
+      btn.onclick = async () => {
+        const key = btn.getAttribute('data-copy');
+        if ((key === 'win-install' || key === 'mac-install') && !$('setup-name-in').value.trim()) {
+          toast('请先填写你的显示昵称再复制命令');
+          $('setup-name-in').focus();
+          return;
+        }
+        const target = $('cmd-' + key).textContent;
+        await navigator.clipboard.writeText(target);
+        toast('已复制到剪贴板');
+      };
+    });
+
+    load(true);
+    setInterval(() => { if (!document.hidden && roomKey) load(false); }, 30000);
+  </script>
+</body>
+</html>

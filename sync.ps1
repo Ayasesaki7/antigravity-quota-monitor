@@ -1,0 +1,453 @@
+﻿# Antigravity Ultra 拼车额度本地采集脚本 (原生 Stop Hook + 单步账号锁死版 · Windows PowerShell)
+# 架构：挂载 ~/.gemini/config/hooks.json 的 Stop 钩子（零常驻进程）
+# 1. 每次对话结束时读取 state.vscdb 当前实时登录邮箱，以 (conversation_id, step_index) 为唯一主键锁死归属账号；
+# 2. 即使在同一个对话中途切换谷歌号，切号前的步骤永久记为账号 A、切号后的步骤永久记为账号 B，绝不串号；
+# 3. Hook 同步阶段仅做毫秒级本地增量落盘并立即输出 {"decision":"allow"} 放行，网络上报走独立后台无窗进程，绝不卡对话。
+
+param(
+    [string]$Server = "",
+    [string]$Key = "",
+    [string]$Name = "",
+    [string]$CarpoolEmail = "",
+    [switch]$Hook,
+    [switch]$UploadOnly,
+    [switch]$Install,
+    [switch]$Uninstall
+)
+
+$ErrorActionPreference = "Stop"
+try {
+    $proto = [Net.SecurityProtocolType]::Tls12
+    if ([Enum]::IsDefined([Net.SecurityProtocolType], 'Tls13')) {
+        $proto = $proto -bor [Net.SecurityProtocolType]::Tls13
+    }
+    [Net.ServicePointManager]::SecurityProtocol = $proto
+} catch {}
+
+$InstallDir = Join-Path $HOME ".gemini\ultra-quota-sync"
+$ConfigPath = Join-Path $InstallDir "config.json"
+$ScriptPath = Join-Path $InstallDir "sync.ps1"
+$LedgerPath = Join-Path $InstallDir "ledger.jsonl"
+$IndexPath  = Join-Path $InstallDir "seen_steps.txt"
+$LogPath    = Join-Path $InstallDir "sync.log"
+$HooksJsonPath = Join-Path $HOME ".gemini\config\hooks.json"
+$OldTaskName = "AntigravityUltraQuotaSync"
+
+$ProductBrainRoots = @(
+    (Join-Path $HOME ".gemini\antigravity\brain"),
+    (Join-Path $HOME ".gemini\antigravity-ide\brain"),
+    (Join-Path $HOME ".gemini\antigravity-cli\brain")
+)
+
+$RxStep  = [regex]::new('"step_index"\s*:\s*(\d+)', [System.Text.RegularExpressions.RegexOptions]::Compiled)
+$RxTime  = [regex]::new('"created_at"\s*:\s*"([^"]+)"', [System.Text.RegularExpressions.RegexOptions]::Compiled)
+$RxModel = [regex]::new('"model"\s*:\s*"([^"]+)"', [System.Text.RegularExpressions.RegexOptions]::Compiled)
+$RxIn    = [regex]::new('"input_tokens"\s*:\s*(\d+)', [System.Text.RegularExpressions.RegexOptions]::Compiled)
+$RxCache = [regex]::new('"cache_read_tokens"\s*:\s*(\d+)', [System.Text.RegularExpressions.RegexOptions]::Compiled)
+$RxOut   = [regex]::new('"output_tokens"\s*:\s*(\d+)', [System.Text.RegularExpressions.RegexOptions]::Compiled)
+
+function Write-SyncLog([string]$Msg) {
+    try {
+        New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
+        $line = "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] $Msg"
+        $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+        [System.IO.File]::AppendAllLines($LogPath, [string[]]@($line), $utf8NoBom)
+        $all = [System.IO.File]::ReadAllLines($LogPath, $utf8NoBom)
+        if ($all.Length -gt 150) {
+            $tail = $all[($all.Length - 100)..($all.Length - 1)]
+            [System.IO.File]::WriteAllLines($LogPath, [string[]]$tail, $utf8NoBom)
+        }
+    } catch {}
+}
+
+function Get-ActiveAntigravityEmail {
+    $candidates = New-Object 'System.Collections.Generic.List[object]'
+    $appJson = Join-Path $env:APPDATA "Antigravity\app_storage.json"
+    if (Test-Path $appJson) {
+        try {
+            $mtime = (Get-Item $appJson).LastWriteTimeUtc
+            $fs = [System.IO.File]::Open($appJson, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+            try {
+                $sr = New-Object System.IO.StreamReader($fs, [System.Text.Encoding]::UTF8)
+                $rawJson = $sr.ReadToEnd()
+            } finally {
+                $fs.Close()
+            }
+            if ($rawJson) {
+                $parsed = $rawJson | ConvertFrom-Json
+                $em = [string]$parsed.'agy.onboarding.lastLoginUsername'
+                if ($em -and $em.Contains("@")) {
+                    $candidates.Add([PSCustomObject]@{ mtime = $mtime; email = $em.Trim().ToLowerInvariant() })
+                }
+            }
+        } catch {}
+    }
+    $vdb = Join-Path $env:APPDATA "Antigravity\User\globalStorage\state.vscdb"
+    if (Test-Path $vdb) {
+        try {
+            $vdbItem = Get-Item $vdb
+            if ($vdbItem.LastWriteTimeUtc -ge (Get-Date).ToUniversalTime().AddDays(-30)) {
+                $fs = [System.IO.File]::Open($vdb, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+                try {
+                    $buf = New-Object byte[] $fs.Length
+                    [void]$fs.Read($buf, 0, $buf.Length)
+                } finally {
+                    $fs.Close()
+                }
+                $txt = [System.Text.Encoding]::UTF8.GetString($buf)
+                $m = [regex]::Match($txt, 'antigravityAuthStatus[\s\S]{0,600}?"email"\s*:\s*"([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})"')
+                if ($m.Success) {
+                    $candidates.Add([PSCustomObject]@{ mtime = $vdbItem.LastWriteTimeUtc; email = $m.Groups[1].Value.Trim().ToLowerInvariant() })
+                }
+            }
+        } catch {}
+    }
+    if ($candidates.Count -gt 0) {
+        $best = $candidates | Sort-Object -Property mtime -Descending | Select-Object -First 1
+        return [string]$best.email
+    }
+    return ""
+}
+
+function Mask-Email([string]$em) {
+    if (-not $em -or -not $em.Contains("@")) { return "" }
+    $parts = $em.Split("@", 2)
+    $u = $parts[0]
+    $prefix = if ($u.Length -le 2) { $u.Substring(0, 1) } else { $u.Substring(0, 2) }
+    return "$prefix***@$($parts[1])"
+}
+
+function Set-NativeHook([bool]$Enable) {
+    $cfgDir = Split-Path -Parent $HooksJsonPath
+    if (-not (Test-Path $cfgDir)) { New-Item -ItemType Directory -Force -Path $cfgDir | Out-Null }
+    $hooksObj = @{}
+    if (Test-Path $HooksJsonPath) {
+        try {
+            $raw = Get-Content $HooksJsonPath -Raw -Encoding UTF8
+            if ($raw -and $raw.Trim()) {
+                $parsed = $raw | ConvertFrom-Json
+                foreach ($p in $parsed.PSObject.Properties) { $hooksObj[$p.Name] = $p.Value }
+            }
+        } catch {}
+    }
+    if ($Enable) {
+        $cmdStr = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$ScriptPath`" -Hook"
+        $hooksObj["ultra-quota-tracker"] = @{
+            Stop = @(
+                @{
+                    type = "command"
+                    command = $cmdStr
+                    timeout = 15
+                }
+            )
+        }
+    } else {
+        [void]$hooksObj.Remove("ultra-quota-tracker")
+    }
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllText($HooksJsonPath, ($hooksObj | ConvertTo-Json -Depth 8), $utf8NoBom)
+}
+
+if ($Uninstall) {
+    if (Test-Path $ConfigPath) {
+        try {
+            $oldCfg = Get-Content $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($oldCfg.server -and $oldCfg.key -and $oldCfg.member_id) {
+                $delBody = @{ member_id = [string]$oldCfg.member_id } | ConvertTo-Json -Compress
+                [void](Invoke-RestMethod -Method Post -Uri "$($oldCfg.server.TrimEnd('/'))/api/member/delete" -Headers @{ "Authorization" = "Bearer $($oldCfg.key)" } -ContentType "application/json; charset=utf-8" -Body ([System.Text.Encoding]::UTF8.GetBytes($delBody)) -TimeoutSec 5)
+            }
+        } catch {}
+    }
+    Unregister-ScheduledTask -TaskName $OldTaskName -Confirm:$false -ErrorAction SilentlyContinue
+    Set-NativeHook -Enable $false
+    if (Test-Path $InstallDir) { Remove-Item -Recurse -Force $InstallDir }
+    Write-Host "[OK] 已移除 ~/.gemini/config/hooks.json 中的 ultra-quota-tracker 钩子并清理本地账本及服务端成员。" -ForegroundColor Green
+    exit 0
+}
+
+$InstalledAtStr = ""
+if (Test-Path $ConfigPath) {
+    $cfg = Get-Content $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    if (-not $Server)       { $Server = $cfg.server }
+    if (-not $Key)          { $Key = $cfg.key }
+    if (-not $Name)         { $Name = $cfg.name }
+    if (-not $CarpoolEmail) { $CarpoolEmail = $cfg.carpool_email }
+    if ($cfg.installed_at)  { $InstalledAtStr = [string]$cfg.installed_at }
+}
+
+$allowedEmails = @()
+if ($CarpoolEmail) {
+    $allowedEmails = @($CarpoolEmail.Split(@(',', ';', ' '), [System.StringSplitOptions]::RemoveEmptyEntries) | ForEach-Object { $_.Trim().ToLowerInvariant() })
+}
+
+function Test-IsCarpool([string]$em) {
+    if ($allowedEmails.Count -eq 0) { return $true }
+    if (-not $em) { return $true }
+    return ($allowedEmails -contains $em)
+}
+
+function Resolve-TranscriptPath([string]$ConvId, [string]$RawPath) {
+    if ($RawPath -and (Test-Path $RawPath)) { return $RawPath }
+    if (-not $ConvId) { return "" }
+    foreach ($root in $ProductBrainRoots) {
+        $cand = Join-Path $root "$ConvId\.system_generated\logs\transcript.jsonl"
+        if (Test-Path $cand) { return $cand }
+    }
+    return ""
+}
+
+function Load-SeenSteps {
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]'
+    if (Test-Path $IndexPath) {
+        $fs = [System.IO.File]::Open($IndexPath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+        try {
+            $sr = New-Object System.IO.StreamReader($fs, [System.Text.Encoding]::UTF8)
+            while ($null -ne ($s = $sr.ReadLine())) {
+                if ($s) { [void]$seen.Add($s) }
+            }
+        } finally {
+            $fs.Close()
+        }
+    }
+    return $seen
+}
+
+function Sync-TranscriptToLedger([string]$ConvId, [string]$TranscriptFile, [string]$CurEmail, [int]$CutoffHours = 2, $SeenSet = $null) {
+    if (-not $TranscriptFile -or -not (Test-Path $TranscriptFile)) { return 0 }
+    New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
+    $seen = if ($null -ne $SeenSet) { $SeenSet } else { Load-SeenSteps }
+    $cutoff = (Get-Date).ToUniversalTime().AddHours(-$CutoffHours)
+    if ($InstalledAtStr) {
+        try {
+            $instDt = [DateTime]::Parse($InstalledAtStr).ToUniversalTime()
+            if ($instDt -gt $cutoff) { $cutoff = $instDt }
+        } catch {}
+    }
+    $isCarpool = Test-IsCarpool $CurEmail
+    $newLines = New-Object 'System.Collections.Generic.List[string]'
+    $newKeys  = New-Object 'System.Collections.Generic.List[string]'
+
+    $fs = [System.IO.File]::Open($TranscriptFile, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+    try {
+        $sr = New-Object System.IO.StreamReader($fs, [System.Text.Encoding]::UTF8)
+        while ($null -ne ($line = $sr.ReadLine())) {
+            if (-not $line.Contains('"model":') -or -not $line.Contains('"step_index":')) { continue }
+            $hdr = $line
+            $cIdx = $line.IndexOf(',"content":', [System.StringComparison]::Ordinal)
+            if ($cIdx -gt 0) {
+                $prefix = $line.Substring(0, $cIdx)
+                if ($prefix.Contains('"model":') -and $prefix.Contains('"step_index":')) {
+                    $hdr = $prefix
+                }
+            }
+            $mStep  = $RxStep.Match($hdr)
+            $mTime  = $RxTime.Match($hdr)
+            $mModel = $RxModel.Match($hdr)
+            if (-not $mStep.Success -or -not $mTime.Success -or -not $mModel.Success) { continue }
+            $sidx = $mStep.Groups[1].Value
+            $ukey = "$ConvId`:$sidx"
+            if ($seen.Contains($ukey)) { continue }
+            try {
+                $dtUtc = [DateTime]::Parse($mTime.Groups[1].Value, [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::AdjustToUniversal)
+            } catch { continue }
+            if ($dtUtc -lt $cutoff) { continue }
+            $mIn    = $RxIn.Match($hdr)
+            $mCache = $RxCache.Match($hdr)
+            $mOut   = $RxOut.Match($hdr)
+            $iVal = if ($mIn.Success) { [int64]$mIn.Groups[1].Value } else { [int64]0 }
+            $cVal = if ($mCache.Success) { [int64]$mCache.Groups[1].Value } else { [int64]0 }
+            $oVal = if ($mOut.Success) { [int64]$mOut.Groups[1].Value } else { [int64]0 }
+            $rec = @{
+                k = $ukey
+                h = $dtUtc.ToString("yyyy-MM-ddTHH:00:00Z")
+                m = $mModel.Groups[1].Value
+                i = $iVal
+                c = $cVal
+                o = $oVal
+                em = [string]$CurEmail
+                cp = [bool]$isCarpool
+            } | ConvertTo-Json -Compress
+            [void]$seen.Add($ukey)
+            $newLines.Add($rec)
+            $newKeys.Add($ukey)
+        }
+    } finally {
+        $fs.Close()
+    }
+    if ($newLines.Count -gt 0) {
+        $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+        [System.IO.File]::AppendAllLines($LedgerPath, $newLines, $utf8NoBom)
+        [System.IO.File]::AppendAllLines($IndexPath, $newKeys, $utf8NoBom)
+    }
+    return $newLines.Count
+}
+
+function Sync-RecentTranscripts([string]$CurEmail, [int]$CutoffHours = 6) {
+    $added = 0
+    $cutoffUtc = (Get-Date).ToUniversalTime().AddHours(-$CutoffHours)
+    $seen = Load-SeenSteps
+    foreach ($root in $ProductBrainRoots) {
+        if (-not (Test-Path $root)) { continue }
+        try {
+            $dirs = Get-ChildItem -Path $root -Directory -ErrorAction SilentlyContinue
+            foreach ($d in $dirs) {
+                if ($d.LastWriteTimeUtc -lt $cutoffUtc) { continue }
+                $tp = Join-Path $d.FullName ".system_generated\logs\transcript.jsonl"
+                if (Test-Path $tp) {
+                    $tItem = Get-Item $tp -ErrorAction SilentlyContinue
+                    if ($tItem -and $tItem.LastWriteTimeUtc -ge $cutoffUtc) {
+                        $added += (Sync-TranscriptToLedger -ConvId $d.Name -TranscriptFile $tp -CurEmail $CurEmail -CutoffHours $CutoffHours -SeenSet $seen)
+                    }
+                }
+            }
+        } catch {
+            Write-SyncLog "Sync-RecentTranscripts($root): $($_.Exception.Message)"
+        }
+    }
+    return $added
+}
+
+# 模式 1：由 Antigravity Stop Hook 同步调用（共享读 + 正则高速落盘 -> 派生无窗异步上传 -> 立即向 stdout 返回 JSON 放行）
+if ($Hook) {
+    try {
+        $stdinText = [Console]::In.ReadToEnd()
+        $curEmail = Get-ActiveAntigravityEmail
+        if ($stdinText) {
+            $hookIn = $stdinText | ConvertFrom-Json
+            $cid = [string]$hookIn.conversationId
+            $tpath = Resolve-TranscriptPath -ConvId $cid -RawPath ([string]$hookIn.transcriptPath)
+            if ($cid -and $tpath) {
+                [void](Sync-TranscriptToLedger -ConvId $cid -TranscriptFile $tpath -CurEmail $curEmail -CutoffHours 2)
+            }
+        }
+        # 派生独立隐藏进程异步上报服务器，绝不阻塞对话结束
+        Start-Process -FilePath "powershell.exe" -ArgumentList "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$ScriptPath`" -UploadOnly" -WindowStyle Hidden | Out-Null
+    } catch {
+        Write-SyncLog "Hook error: $($_.Exception.Message)"
+    }
+    [Console]::Out.Write('{"decision":"allow"}')
+    exit 0
+}
+
+if (-not $Server -or -not $Key -or -not $Name) {
+    Write-Error "请提供 -Server, -Key, -Name 参数，或从网页看板复制一键安装命令。"
+    exit 1
+}
+$Server = $Server.TrimEnd('/')
+
+$syncedSteps = 0
+
+# 模式 2：首次/重装接入（清理旧计划任务，挂载原生 Stop Hook，并立即回补近期遗漏消费）
+if ($Install) {
+    Unregister-ScheduledTask -TaskName $OldTaskName -Confirm:$false -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
+    $machineSeed = "$env:COMPUTERNAME-$env:USERNAME-$Name"
+    if (-not $InstalledAtStr) {
+        $InstalledAtStr = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+    }
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    $cfgJson = @{
+        server = $Server
+        key = $Key
+        name = $Name
+        carpool_email = $CarpoolEmail
+        member_id = $machineSeed
+        installed_at = $InstalledAtStr
+    } | ConvertTo-Json
+    [System.IO.File]::WriteAllText($ConfigPath, $cfgJson, $utf8NoBom)
+
+    if ($MyInvocation.MyCommand.Path -and (Test-Path $MyInvocation.MyCommand.Path)) {
+        Copy-Item -Force $MyInvocation.MyCommand.Path $ScriptPath
+    } else {
+        Invoke-RestMethod -Uri "$Server/sync.ps1" -OutFile $ScriptPath -TimeoutSec 20
+    }
+    Set-NativeHook -Enable $true
+
+    Write-Host "[OK] 已挂载 Antigravity 原生全局 Stop Hook (~/.gemini/config/hooks.json)，零后台进程驻留！" -ForegroundColor Green
+}
+
+# 汇总本地单步账本并上报服务器看板（-UploadOnly 自愈近 3 小时，手动/-Install 回补近 6 小时）
+$curEmailNow = Get-ActiveAntigravityEmail
+$isCarpoolNow = Test-IsCarpool $curEmailNow
+$catchupHours = if ($UploadOnly) { 3 } else { 6 }
+$syncedSteps = Sync-RecentTranscripts -CurEmail $curEmailNow -CutoffHours $catchupHours
+
+$Buckets = @{}
+$CutoffStr = (Get-Date).ToUniversalTime().AddDays(-12).ToString("yyyy-MM-ddTHH:00:00Z")
+$keptLines = New-Object 'System.Collections.Generic.List[string]'
+$prunedCount = 0
+
+if (Test-Path $LedgerPath) {
+    $fs = [System.IO.File]::Open($LedgerPath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+    try {
+        $sr = New-Object System.IO.StreamReader($fs, [System.Text.Encoding]::UTF8)
+        while ($null -ne ($line = $sr.ReadLine())) {
+            if (-not $line) { continue }
+            try {
+                $r = $line | ConvertFrom-Json
+                if ($r.h -lt $CutoffStr) { $prunedCount++; continue }
+                $keptLines.Add($line)
+                $bKey = "$($r.h)|$($r.m)"
+                if (-not $Buckets.ContainsKey($bKey)) {
+                    $Buckets[$bKey] = @{
+                        hour_utc = [string]$r.h
+                        model = [string]$r.m
+                        steps = 0
+                        exempt_steps = 0
+                        input_tokens = [int64]0
+                        cache_read_tokens = [int64]0
+                        output_tokens = [int64]0
+                        max_ctx_tokens = [int64]0
+                    }
+                }
+                $b = $Buckets[$bKey]
+                $stepIsCarpool = if ($null -ne $r.em -and [string]$r.em -ne "") { Test-IsCarpool ([string]$r.em) } else { [bool]$r.cp }
+                if ($stepIsCarpool) {
+                    $b.steps += 1
+                    $b.input_tokens += [int64]$r.i
+                    $b.cache_read_tokens += [int64]$r.c
+                    $b.output_tokens += [int64]$r.o
+                    $ctx = ([int64]$r.i) + ([int64]$r.c)
+                    if ($ctx -gt $b.max_ctx_tokens) { $b.max_ctx_tokens = $ctx }
+                } else {
+                    $b.exempt_steps += 1
+                }
+            } catch {}
+        }
+    } finally {
+        $fs.Close()
+    }
+    if ($prunedCount -gt 0) {
+        try {
+            $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+            [System.IO.File]::WriteAllLines($LedgerPath, $keptLines, $utf8NoBom)
+        } catch {}
+    }
+}
+
+$hasEmailFilter = ($allowedEmails.Count -gt 0)
+$memberSeed = if (Test-Path $ConfigPath) { ((Get-Content $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json).member_id) } else { "$env:COMPUTERNAME-$env:USERNAME-$Name" }
+$payloadObj = @{
+    member_id = $memberSeed
+    member_name = $Name
+    client_os = "Windows (Hook)"
+    account_hint = (Mask-Email $curEmailNow)
+    exact_filtered = $hasEmailFilter
+    pause = if ($hasEmailFilter) { (-not $isCarpoolNow) } else { $null }
+    active_convs = 0
+    buckets = [object[]]@($Buckets.Values)
+}
+$payload = $payloadObj | ConvertTo-Json -Depth 5 -Compress
+
+try {
+    $resp = Invoke-RestMethod -Method Post -Uri "$Server/api/report" -Headers @{ "Authorization" = "Bearer $Key" } -ContentType "application/json; charset=utf-8" -Body ([System.Text.Encoding]::UTF8.GetBytes($payload)) -TimeoutSec 20
+    if (-not $UploadOnly) {
+        $acctInfo = if ($curEmailNow) { "当前账号: $(Mask-Email $curEmailNow)" } else { "未检测到邮箱" }
+        $stNote = if (-not $hasEmailFilter) { " [未设邮箱过滤·全量统计]" } elseif (-not $isCarpoolNow) { " [非拼车号·单步自动豁免]" } else { " [拼车号·单步锁死记账]" }
+        $syncNote = if ($syncedSteps -gt 0) { " | 新补录 $syncedSteps 步" } else { "" }
+        Write-Host "[OK] 同步成功 ($Name) | $acctInfo$stNote$syncNote | 已上报 $($resp.upserted) 块" -ForegroundColor Cyan
+    }
+} catch {
+    Write-SyncLog "Upload failed: $($_.Exception.Message)"
+    if (-not $UploadOnly) { throw }
+}
