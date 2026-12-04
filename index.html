@@ -1011,6 +1011,49 @@
       background: var(--accent-soft);
       transform: translateX(2px);
     }
+    .official-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 10px 11px;
+      border-radius: 9px;
+      background: var(--row-bg);
+      border: 1px solid var(--border);
+    }
+    .official-gname {
+      font-size: 12px;
+      font-weight: 650;
+      color: var(--fg);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .official-row {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .official-meta {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11.5px;
+      color: var(--fg-2);
+    }
+    .official-track {
+      height: 5px;
+      border-radius: 999px;
+      background: var(--track-bg);
+      border: 1px solid var(--border);
+      overflow: hidden;
+    }
+    .official-fill {
+      height: 100%;
+      border-radius: 999px;
+      transition: width 0.35s var(--ease-out);
+    }
     .share-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
     .swatch {
       width: 9px;
@@ -1202,7 +1245,7 @@
           </div>
 
           <div class="vial-info">
-            <span class="vial-lbl">总池实时估算余量</span>
+            <span class="vial-lbl" id="vial-lbl">总池实时估算余量</span>
             <span class="vial-pct mono" id="pool-pct-lbl">--%</span>
             <span id="anchor-meta" class="badge neutral">自动估算</span>
             <span class="small faint" id="anchor-delta" style="line-height:1.45;margin-top:2px;">随成员新调用自动扣减，随 5h 滑窗自动回血</span>
@@ -1296,6 +1339,8 @@
           </div>
         </div>
 
+        <div class="side-sec" id="official-quota-sec" hidden></div>
+
         <div class="side-sec" id="pool-share-list" style="gap:6px;"></div>
       </section>
     </div>
@@ -1330,7 +1375,7 @@
       </div>
       <div class="notice">
         <b>原生 Hook 无感采集</b>：写入 <code>~/.gemini/config/hooks.json</code> 的 <code>Stop</code> 钩子，<b>无常驻轮询进程</b>，每轮对话结束自动异步上报。<br>
-        <b>单步锁死防串号</b>：按 <code>(conversation_id, step_index)</code> 记录当时登录邮箱，同一对话中途切回私人号也绝不串账；不碰任何 Google 接口或聊天正文。
+        <b>单步锁死防串号 & 官方实测同步</b>：按 <code>(conversation_id, step_index)</code> 记录当时登录邮箱，中途切回私人号自动豁免；若本机已安装官方 <code>agy</code> CLI，还会自动通过 <code>agy usage --output-format json</code> 同步真实剩余额度与刷新倒计时，绝不上传聊天正文。
       </div>
       <div style="display:grid;grid-template-columns:118px 1fr;gap:10px;align-items:center;">
         <label class="small muted">你的显示昵称：</label>
@@ -1463,6 +1508,73 @@
 
     function dRound(v) {
       return Number(v || 0).toFixed(1).replace(/\.0$/, '');
+    }
+
+    function fmtResetCountdown(isoStr) {
+      if (!isoStr || String(isoStr).startsWith('1970-01-01')) return '';
+      const ts = Date.parse(isoStr);
+      if (!Number.isFinite(ts)) return '';
+      const diffSec = Math.floor((ts - Date.now()) / 1000);
+      if (diffSec <= 0) return '即将刷新';
+      const days = Math.floor(diffSec / 86400);
+      const hours = Math.floor((diffSec % 86400) / 3600);
+      const mins = Math.floor((diffSec % 3600) / 60);
+      if (days > 0) return `${days} 天 ${hours} 小时后刷新`;
+      if (hours > 0) return `${hours} 小时 ${mins} 分钟后刷新`;
+      return `${Math.max(1, mins)} 分钟后刷新`;
+    }
+
+    function renderOfficialQuota(meta) {
+      const sec = $('official-quota-sec');
+      if (!sec) return;
+      const oq = meta && meta.official_quota;
+      if (!oq || !Array.isArray(oq.groups) || !oq.groups.length) {
+        sec.hidden = true;
+        sec.innerHTML = '';
+        return;
+      }
+      const barGrad = (pct) => {
+        if (pct <= 25) return 'linear-gradient(90deg, #dc2626, #f87171)';
+        if (pct <= 45) return 'linear-gradient(90deg, #d97706, #fbbf24)';
+        return 'linear-gradient(90deg, var(--vial-bot), var(--vial-top))';
+      };
+      const renderRow = (label, pct, rst) => {
+        if (pct == null) return '';
+        const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
+        const rstTxt = fmtResetCountdown(rst);
+        const colorVar = clamped <= 25 ? 'var(--red)' : (clamped <= 45 ? 'var(--amber)' : 'var(--fg)');
+        return `
+          <div class="official-row">
+            <div class="official-meta">
+              <span>${esc(label)}${rstTxt ? ` <span class="faint">· ${esc(rstTxt)}</span>` : ''}</span>
+              <span class="mono" style="font-weight:650;color:${colorVar}">${dRound(clamped)}%</span>
+            </div>
+            <div class="official-track">
+              <div class="official-fill" style="width:${clamped.toFixed(1)}%;background:${barGrad(clamped)};"></div>
+            </div>
+          </div>
+        `;
+      };
+      const cards = oq.groups.map((g) => `
+        <div class="official-group">
+          <div class="official-gname">
+            <span>${esc(g.name)}</span>
+          </div>
+          ${renderRow('5h 限流池', g.remaining_5h_pct, g.reset_5h)}
+          ${renderRow('Weekly 周池', g.remaining_7d_pct, g.reset_7d)}
+        </div>
+      `).join('');
+      const updMeta = meta.official_quota_updated_at
+        ? `${esc(meta.official_quota_updated_by || 'agy')} · ${fmtAgo(meta.official_quota_updated_at)}`
+        : 'agy-cli';
+      sec.hidden = false;
+      sec.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;">
+          <span class="small muted">官方实测池 <span class="mono faint">(agy usage)</span></span>
+          <span class="small faint">${updMeta}</span>
+        </div>
+        ${cards}
+      `;
     }
 
     const metricState = new WeakMap();
@@ -2111,13 +2223,25 @@
         $('pool-slider').value = String(Math.round(liveRem));
         $('slider-val-lbl').textContent = `${Math.round(liveRem)}%`;
         const anchorBadge = $('anchor-meta');
-        if (d.meta.is_calibrated) {
+        const vialLbl = $('vial-lbl');
+        const resetTxt = fmtResetCountdown(d.meta.win_reset_at);
+        if (d.meta.is_official) {
+          if (vialLbl) vialLbl.textContent = curWin === '7d' ? '官方实测周池余量' : '官方实测 5h 余量';
+          anchorBadge.className = 'badge ok';
+          anchorBadge.textContent = `agy 官方实测 · ${fmtAgo(d.meta.win_updated_at)}`;
+          $('anchor-delta').textContent = `${d.meta.win_updated_by || '成员'} 自动同步${resetTxt ? ` · ${resetTxt}` : ` · 约 ${d.meta.window_upp} 点 ≈ 1%`}`;
+        } else if (d.meta.is_calibrated) {
+          if (vialLbl) vialLbl.textContent = '总池校准余量';
+          anchorBadge.className = 'badge neutral';
           anchorBadge.textContent = `${d.meta.win_updated_by || '成员'} · ${fmtAgo(d.meta.win_updated_at)}`;
           $('anchor-delta').textContent = `已按校准换算约 ${d.meta.window_upp} 点 ≈ 1%（实时扣减）`;
         } else {
+          if (vialLbl) vialLbl.textContent = '总池实时估算余量';
+          anchorBadge.className = 'badge neutral';
           anchorBadge.textContent = '默认估算';
-          $('anchor-delta').textContent = `按 ${d.meta.window_upp} 点 ≈ 1% 估算，右侧同步余量即可精准校准`;
+          $('anchor-delta').textContent = `按 ${d.meta.window_upp} 点 ≈ 1% 估算，安装 agy CLI 或右侧同步余量即可精准校准`;
         }
+        renderOfficialQuota(d.meta);
 
         animateMetric($('total-units-lbl'), d.meta.win_pool_used_pct, (v) => `${v.toFixed(1)}%`, animate);
         $('total-units-sub').textContent = `共 ${d.totals.units.toFixed(1)} 点 · 每人预算约 ${d.meta.fair_units_budget} 点`;

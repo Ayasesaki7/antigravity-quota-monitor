@@ -98,6 +98,14 @@ def get_meta() -> dict:
     with DB_LOCK:
         rows = DB.execute('SELECT k, v FROM room_meta').fetchall()
     d = {r['k']: r['v'] for r in rows}
+    official_quota = None
+    if d.get('official_quota_json'):
+        try:
+            parsed = json.loads(d['official_quota_json'])
+            if isinstance(parsed, dict) and isinstance(parsed.get('groups'), list):
+                official_quota = parsed
+        except Exception:
+            official_quota = None
     return {
         'seat_count': max(1, min(12, int(d.get('seat_count', '4') or 4))),
         'pool_remaining_pct': float(d['pool_remaining_pct']) if 'pool_remaining_pct' in d else None,
@@ -105,14 +113,94 @@ def get_meta() -> dict:
         'pool_updated_at': int(d.get('pool_updated_at', '0') or 0),
         'pool_anchor_units_5h': float(d.get('pool_anchor_units_5h', '0') or 0),
         'units_per_pct_5h': float(d['units_per_pct_5h']) if 'units_per_pct_5h' in d else None,
+        'pool_source': d.get('pool_source', ''),
+        'pool_reset_at': d.get('pool_reset_at', ''),
         'pool7d_remaining_pct': float(d['pool7d_remaining_pct']) if 'pool7d_remaining_pct' in d else None,
         'pool7d_updated_by': d.get('pool7d_updated_by', ''),
         'pool7d_updated_at': int(d.get('pool7d_updated_at', '0') or 0),
         'pool7d_anchor_units': float(d.get('pool7d_anchor_units', '0') or 0),
         'units_per_pct_7d': float(d['units_per_pct_7d']) if 'units_per_pct_7d' in d else None,
+        'pool7d_source': d.get('pool7d_source', ''),
+        'pool7d_reset_at': d.get('pool7d_reset_at', ''),
+        'official_quota': official_quota,
+        'official_quota_updated_by': d.get('official_quota_updated_by', ''),
+        'official_quota_updated_at': int(d.get('official_quota_updated_at', '0') or 0),
         'default_carpool_email': d.get('default_carpool_email', ''),
         'note': d.get('note', ''),
     }
+
+
+def parse_iso_utc_ts(iso_str: str) -> int:
+    if not iso_str or iso_str.startswith('1970-01-01'):
+        return 0
+    try:
+        return int(dt.datetime.fromisoformat(iso_str.replace('Z', '+00:00')).timestamp())
+    except ValueError:
+        return 0
+
+
+def normalize_official_quota(raw, now_ts: int) -> dict | None:
+    if not isinstance(raw, dict):
+        return None
+    raw_groups = raw.get('groups')
+    if not isinstance(raw_groups, list) or not raw_groups:
+        return None
+    clean_groups = []
+    for g in raw_groups[:16]:
+        if not isinstance(g, dict):
+            continue
+        name = clean_str(g.get('name'), 80)
+        if not name:
+            continue
+
+        def _pct(v):
+            if v is None or v == '':
+                return None
+            try:
+                return round(max(0.0, min(100.0, float(v))), 1)
+            except (TypeError, ValueError):
+                return None
+
+        def _rst(v):
+            s = clean_str(v, 40)
+            if not s or s.startswith('1970-01-01'):
+                return ''
+            return s if parse_iso_utc_ts(s) > 0 else ''
+
+        rem_5h = _pct(g.get('remaining_5h_pct'))
+        rem_7d = _pct(g.get('remaining_7d_pct'))
+        if rem_5h is None and rem_7d is None:
+            continue
+        clean_groups.append({
+            'name': name,
+            'remaining_5h_pct': rem_5h,
+            'reset_5h': _rst(g.get('reset_5h')),
+            'remaining_7d_pct': rem_7d,
+            'reset_7d': _rst(g.get('reset_7d')),
+        })
+    if not clean_groups:
+        return None
+    try:
+        fetched_at = int(raw.get('fetched_at') or now_ts)
+    except (TypeError, ValueError):
+        fetched_at = now_ts
+    if fetched_at <= 0 or fetched_at > now_ts + 300:
+        fetched_at = now_ts
+    return {
+        'source': 'agy-cli',
+        'fetched_at': fetched_at,
+        'groups': clean_groups,
+    }
+
+
+def pick_primary_official_group(official: dict) -> dict | None:
+    groups = official.get('groups') if isinstance(official, dict) else None
+    if not groups:
+        return None
+    for g in groups:
+        if 'gemini' in (g.get('name') or '').lower():
+            return g
+    return groups[0]
 
 
 def set_meta(updates: dict):
@@ -309,12 +397,17 @@ def build_summary(window: str = '5h') -> dict:
     upp_5h = meta['units_per_pct_5h'] if (meta['units_per_pct_5h'] and meta['units_per_pct_5h'] > 0) else DEFAULT_UPP_5H
     upp_7d = meta['units_per_pct_7d'] if (meta['units_per_pct_7d'] and meta['units_per_pct_7d'] > 0) else (upp_5h * 8.0)
 
-    def eval_pool(cur_u: float, rem_val, anchor_u: float, upd_at: int, max_age_sec: int, base_upp: float):
+    def eval_pool(cur_u: float, rem_val, anchor_u: float, upd_at: int, max_age_sec: int, base_upp: float, source: str = '', reset_at: str = ''):
         cal = rem_val is not None
         age = (now_ts - upd_at) if upd_at else 99999999
-        if cal and age < max_age_sec:
+        reset_ts = parse_iso_utc_ts(reset_at) if reset_at else 0
+        reset_passed = bool(reset_ts > 0 and upd_at > 0 and reset_ts > upd_at and now_ts >= reset_ts)
+        is_fresh = cal and age < max_age_sec and not reset_passed
+        if is_fresh:
             a_used = max(0.0, 100.0 - float(rem_val))
-            if a_used < 0.5:
+            if source == 'agy-cli':
+                used = a_used + max(0.0, cur_u - anchor_u) / base_upp
+            elif a_used < 0.5:
                 used = max(0.0, cur_u - anchor_u) / base_upp
             elif anchor_u >= 50.0:
                 used = cur_u / (anchor_u / a_used)
@@ -325,26 +418,32 @@ def build_summary(window: str = '5h') -> dict:
         used = round(max(0.0, min(100.0, used)), 1)
         rem = round(max(0.0, 100.0 - used), 1)
         eff_upp = (cur_u / used) if (used >= 0.5 and cur_u > 0) else base_upp
-        return cal, used, rem, max(10.0, round(eff_upp, 1))
+        return is_fresh, used, rem, max(10.0, round(eff_upp, 1))
 
     cal_5h, live_used_5h_pct, live_rem_5h_pct, eff_upp_5h = eval_pool(
-        cur_5h, meta['pool_remaining_pct'], meta['pool_anchor_units_5h'], meta['pool_updated_at'], 5 * 3600, upp_5h
+        cur_5h, meta['pool_remaining_pct'], meta['pool_anchor_units_5h'], meta['pool_updated_at'],
+        5 * 3600, upp_5h, source=meta['pool_source'], reset_at=meta['pool_reset_at'],
     )
 
     if window == '5h':
         win_calibrated = cal_5h
         win_updated_by = meta['pool_updated_by']
         win_updated_at = meta['pool_updated_at']
+        win_source = meta['pool_source'] if cal_5h else ''
+        win_reset_at = meta['pool_reset_at'] if cal_5h else ''
         win_pool_used_pct = live_used_5h_pct
         win_pool_rem_pct = live_rem_5h_pct
         win_upp = eff_upp_5h
     elif window == '7d':
         cal_7d, u7, r7, eff_upp_7d = eval_pool(
-            total_units, meta['pool7d_remaining_pct'], meta['pool7d_anchor_units'], meta['pool7d_updated_at'], 7 * 86400, upp_7d
+            total_units, meta['pool7d_remaining_pct'], meta['pool7d_anchor_units'], meta['pool7d_updated_at'],
+            7 * 86400, upp_7d, source=meta['pool7d_source'], reset_at=meta['pool7d_reset_at'],
         )
         win_calibrated = cal_7d
         win_updated_by = meta['pool7d_updated_by']
         win_updated_at = meta['pool7d_updated_at']
+        win_source = meta['pool7d_source'] if cal_7d else ''
+        win_reset_at = meta['pool7d_reset_at'] if cal_7d else ''
         win_pool_used_pct = u7
         win_pool_rem_pct = r7
         win_upp = eff_upp_7d
@@ -352,6 +451,8 @@ def build_summary(window: str = '5h') -> dict:
         win_calibrated = False
         win_updated_by = ''
         win_updated_at = 0
+        win_source = ''
+        win_reset_at = ''
         win_upp = max(10.0, round(upp_5h * 3.0, 1))
         win_pool_used_pct = round(min(100.0, total_units / win_upp), 1)
         win_pool_rem_pct = round(max(0.0, 100.0 - win_pool_used_pct), 1)
@@ -397,6 +498,9 @@ def build_summary(window: str = '5h') -> dict:
             'win_pool_used_pct': win_pool_used_pct,
             'win_pool_rem_pct': win_pool_rem_pct,
             'is_calibrated': win_calibrated,
+            'is_official': bool(win_calibrated and win_source == 'agy-cli'),
+            'win_source': win_source,
+            'win_reset_at': win_reset_at,
             'win_updated_by': win_updated_by,
             'win_updated_at': win_updated_at,
             'delta_units_since_anchor': delta_since_anchor,
@@ -637,7 +741,53 @@ class Handler(BaseHTTPRequestHandler):
 
                 DB.execute('DELETE FROM buckets WHERE hour_utc < ?', (cutoff_old,))
                 DB.commit()
-            return self._send_json(200, {'ok': True, 'member_id': member_id, 'paused': bool(is_paused), 'upserted': upserted})
+
+            official_applied = False
+            if not is_paused and body.get('official_quota') is not None:
+                oq = normalize_official_quota(body.get('official_quota'), now_ts)
+                if oq is not None:
+                    cur_meta = get_meta()
+                    if oq['fetched_at'] >= cur_meta['official_quota_updated_at']:
+                        updates = {
+                            'official_quota_json': json.dumps(oq, ensure_ascii=False),
+                            'official_quota_updated_by': member_name,
+                            'official_quota_updated_at': oq['fetched_at'],
+                        }
+                        pg = pick_primary_official_group(oq)
+                        if pg:
+                            if pg['remaining_5h_pct'] is not None:
+                                cur_u5 = current_5h_total_units()
+                                rem5 = pg['remaining_5h_pct']
+                                updates['pool_remaining_pct'] = rem5
+                                updates['pool_updated_by'] = member_name
+                                updates['pool_updated_at'] = oq['fetched_at']
+                                updates['pool_anchor_units_5h'] = cur_u5
+                                updates['pool_source'] = 'agy-cli'
+                                updates['pool_reset_at'] = pg['reset_5h']
+                                used5 = 100.0 - rem5
+                                if used5 >= 2.0 and cur_u5 >= 80.0:
+                                    updates['units_per_pct_5h'] = max(20.0, min(15000.0, round(cur_u5 / used5, 2)))
+                            if pg['remaining_7d_pct'] is not None:
+                                cur_u7 = current_window_total_units(24 * 7)
+                                rem7 = pg['remaining_7d_pct']
+                                updates['pool7d_remaining_pct'] = rem7
+                                updates['pool7d_updated_by'] = member_name
+                                updates['pool7d_updated_at'] = oq['fetched_at']
+                                updates['pool7d_anchor_units'] = cur_u7
+                                updates['pool7d_source'] = 'agy-cli'
+                                updates['pool7d_reset_at'] = pg['reset_7d']
+                                used7 = 100.0 - rem7
+                                if used7 >= 2.0 and cur_u7 >= 200.0:
+                                    updates['units_per_pct_7d'] = max(100.0, min(50000.0, round(cur_u7 / used7, 2)))
+                        set_meta(updates)
+                        official_applied = True
+            return self._send_json(200, {
+                'ok': True,
+                'member_id': member_id,
+                'paused': bool(is_paused),
+                'upserted': upserted,
+                'official_quota_applied': official_applied,
+            })
 
         if path == '/api/member/pause':
             target_ids = extract_target_ids(body)
@@ -668,6 +818,8 @@ class Handler(BaseHTTPRequestHandler):
                         updates['pool7d_updated_at'] = None
                         updates['pool7d_anchor_units'] = None
                         updates['units_per_pct_7d'] = None
+                        updates['pool7d_source'] = None
+                        updates['pool7d_reset_at'] = None
                     else:
                         rem_f = max(0.0, min(100.0, round(float(val), 1)))
                         cur_u7 = current_window_total_units(24 * 7)
@@ -675,6 +827,8 @@ class Handler(BaseHTTPRequestHandler):
                         updates['pool7d_updated_by'] = clean_str(body.get('updated_by') or '成员', 24)
                         updates['pool7d_updated_at'] = int(time.time())
                         updates['pool7d_anchor_units'] = cur_u7
+                        updates['pool7d_source'] = 'manual'
+                        updates['pool7d_reset_at'] = ''
                         used_f = 100.0 - rem_f
                         if used_f >= 2.0 and cur_u7 >= 200.0:
                             updates['units_per_pct_7d'] = max(100.0, min(50000.0, round(cur_u7 / used_f, 2)))
@@ -685,6 +839,8 @@ class Handler(BaseHTTPRequestHandler):
                         updates['pool_updated_at'] = None
                         updates['pool_anchor_units_5h'] = None
                         updates['units_per_pct_5h'] = None
+                        updates['pool_source'] = None
+                        updates['pool_reset_at'] = None
                     else:
                         rem_f = max(0.0, min(100.0, round(float(val), 1)))
                         cur_u5 = current_5h_total_units()
@@ -692,6 +848,8 @@ class Handler(BaseHTTPRequestHandler):
                         updates['pool_updated_by'] = clean_str(body.get('updated_by') or '成员', 24)
                         updates['pool_updated_at'] = int(time.time())
                         updates['pool_anchor_units_5h'] = cur_u5
+                        updates['pool_source'] = 'manual'
+                        updates['pool_reset_at'] = ''
                         used_f = 100.0 - rem_f
                         if used_f >= 2.0 and cur_u5 >= 80.0:
                             updates['units_per_pct_5h'] = max(20.0, min(15000.0, round(cur_u5 / used_f, 2)))

@@ -10,10 +10,12 @@ import json
 import os
 import platform
 import re
+import shutil
 import sqlite3
 import socket
 import subprocess
 import sys
+import time
 import urllib.request
 from pathlib import Path
 
@@ -22,6 +24,7 @@ CONFIG_PATH = INSTALL_DIR / 'config.json'
 SCRIPT_PATH = INSTALL_DIR / 'sync.py'
 LEDGER_DB = INSTALL_DIR / 'ledger.sqlite'
 LOG_PATH = INSTALL_DIR / 'sync.log'
+QUOTA_CACHE_PATH = INSTALL_DIR / 'official_quota_cache.json'
 HOOKS_JSON = Path.home() / '.gemini' / 'config' / 'hooks.json'
 T3_PROVIDERS_DIR = Path.home() / '.t3' / 'userdata' / 'providers' / 'antigravity'
 
@@ -108,6 +111,140 @@ def mask_email(em: str) -> str:
     u, d = em.split('@', 1)
     prefix = u[:1] if len(u) <= 2 else u[:2]
     return f'{prefix}***@{d}'
+
+
+def find_agy_executable() -> str | None:
+    found = shutil.which('agy')
+    if found:
+        return found
+    if platform.system() == 'Windows':
+        cands = [
+            Path(os.environ.get('LOCALAPPDATA', '')) / 'agy' / 'bin' / 'agy.exe',
+            Path.home() / '.agy' / 'bin' / 'agy.exe',
+        ]
+    else:
+        cands = [
+            Path.home() / '.local' / 'bin' / 'agy',
+            Path.home() / '.agy' / 'bin' / 'agy',
+            Path('/usr/local/bin/agy'),
+            Path('/opt/homebrew/bin/agy'),
+        ]
+    for p in cands:
+        if p.is_file():
+            return str(p)
+    return None
+
+
+def _run_agy_usage(agy_exe: str, override_home: Path | None = None) -> dict | None:
+    env = dict(os.environ)
+    env.pop('GEMINI_HOME', None)
+    if override_home is not None:
+        env['HOME'] = str(override_home)
+        if platform.system() == 'Windows':
+            env['USERPROFILE'] = str(override_home)
+        env['GEMINI_HOME'] = str(override_home / '.gemini')
+    try:
+        proc = subprocess.run(
+            [agy_exe, 'usage', '--output-format', 'json'],
+            capture_output=True,
+            text=True,
+            encoding='utf-8',
+            errors='ignore',
+            timeout=12,
+            env=env,
+        )
+        if proc.returncode != 0 or not proc.stdout.strip():
+            return None
+        parsed = json.loads(proc.stdout)
+        if parsed.get('status') != 'SUCCESS':
+            return None
+        raw_groups = ((parsed.get('command') or {}).get('data') or {}).get('groups')
+        if not isinstance(raw_groups, list):
+            return None
+        groups = []
+        for g in raw_groups:
+            if not isinstance(g, dict):
+                continue
+            g_name = str(g.get('name') or '').strip()
+            if not g_name:
+                continue
+            rem_5h = None
+            rst_5h = ''
+            rem_7d = None
+            rst_7d = ''
+            for b in (g.get('buckets') or []):
+                if not isinstance(b, dict) or b.get('remaining_fraction') is None:
+                    continue
+                win = str(b.get('window') or '').lower()
+                bid = str(b.get('id') or '').lower()
+                try:
+                    pct = round(max(0.0, min(100.0, float(b['remaining_fraction']) * 100.0)), 1)
+                except (TypeError, ValueError):
+                    continue
+                rt = str(b.get('reset_time') or '').strip()
+                if rt.startswith('1970-01-01'):
+                    rt = ''
+                if win == '5h' or bid.endswith('-5h'):
+                    rem_5h, rst_5h = pct, rt
+                elif win in ('weekly', '7d') or bid.endswith('-weekly'):
+                    rem_7d, rst_7d = pct, rt
+            if rem_5h is not None or rem_7d is not None:
+                groups.append({
+                    'name': g_name,
+                    'remaining_5h_pct': rem_5h,
+                    'reset_5h': rst_5h,
+                    'remaining_7d_pct': rem_7d,
+                    'reset_7d': rst_7d,
+                })
+        if not groups:
+            return None
+        return {
+            'source': 'agy-cli',
+            'fetched_at': int(time.time()),
+            'groups': groups,
+        }
+    except Exception:
+        return None
+
+
+def get_official_quota(force_refresh: bool = False) -> dict | None:
+    now_ts = int(time.time())
+    if not force_refresh and QUOTA_CACHE_PATH.is_file():
+        try:
+            cached = json.loads(QUOTA_CACHE_PATH.read_text(encoding='utf-8'))
+            if isinstance(cached, dict) and cached.get('groups') and (now_ts - int(cached.get('fetched_at') or 0)) < 60:
+                return cached
+        except Exception:
+            pass
+
+    agy_exe = find_agy_executable()
+    if not agy_exe:
+        return None
+
+    res = _run_agy_usage(agy_exe)
+    if res is None:
+        usage_homes = []
+        for p in get_t3_provider_dirs():
+            uh = p / 'usage-home'
+            tok = uh / '.gemini' / 'antigravity-cli' / 'antigravity-oauth-token'
+            if tok.is_file():
+                try:
+                    usage_homes.append((tok.stat().st_mtime, uh))
+                except OSError:
+                    continue
+        usage_homes.sort(key=lambda x: x[0], reverse=True)
+        for _, uh in usage_homes:
+            res = _run_agy_usage(agy_exe, override_home=uh)
+            if res is not None:
+                break
+
+    if res is not None:
+        try:
+            INSTALL_DIR.mkdir(parents=True, exist_ok=True)
+            QUOTA_CACHE_PATH.write_text(json.dumps(res, ensure_ascii=False), encoding='utf-8')
+        except OSError:
+            pass
+    return res
 
 
 def open_ledger() -> sqlite3.Connection:
@@ -375,6 +512,7 @@ def main():
     has_email_filter = bool(allowed)
     cfg = json.loads(CONFIG_PATH.read_text(encoding='utf-8')) if CONFIG_PATH.is_file() else {}
     seed = cfg.get('member_id') or f'{socket.gethostname()}-{name}'
+    official_quota = get_official_quota(force_refresh=not args.upload_only) if is_cp else None
     body = {
         'member_id': seed,
         'member_name': name,
@@ -385,6 +523,8 @@ def main():
         'active_convs': 0,
         'buckets': list(buckets.values()),
     }
+    if official_quota is not None:
+        body['official_quota'] = official_quota
     req = urllib.request.Request(
         f'{server}/api/report',
         data=json.dumps(body).encode('utf-8'),
@@ -402,7 +542,17 @@ def main():
                 else:
                     st = '[拼车号·单步锁死记账]'
                 sync_note = f' | 新补录 {synced_steps} 步' if synced_steps > 0 else ''
-                print(f"[OK] 同步成功 ({name}) | 当前账号: {mask_email(cur_em) or '未知'} {st}{sync_note} | 已上报 {res.get('upserted')} 块")
+                oq_note = ''
+                if official_quota and official_quota.get('groups'):
+                    pg = next((g for g in official_quota['groups'] if 'gemini' in g['name'].lower()), official_quota['groups'][0])
+                    parts = []
+                    if pg.get('remaining_5h_pct') is not None:
+                        parts.append(f"5h {pg['remaining_5h_pct']}%")
+                    if pg.get('remaining_7d_pct') is not None:
+                        parts.append(f"周 {pg['remaining_7d_pct']}%")
+                    if parts:
+                        oq_note = f" | 官方余量: {' / '.join(parts)}"
+                print(f"[OK] 同步成功 ({name}) | 当前账号: {mask_email(cur_em) or '未知'} {st}{sync_note}{oq_note} | 已上报 {res.get('upserted')} 块")
     except Exception as exc:
         write_sync_log(f'Upload failed: {exc}')
         if not args.upload_only:
