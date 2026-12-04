@@ -30,6 +30,7 @@ $ScriptPath = Join-Path $InstallDir "sync.ps1"
 $LedgerPath = Join-Path $InstallDir "ledger.jsonl"
 $IndexPath  = Join-Path $InstallDir "seen_steps.txt"
 $LogPath    = Join-Path $InstallDir "sync.log"
+$QuotaCachePath = Join-Path $InstallDir "official_quota_cache.json"
 $HooksJsonPath = Join-Path $HOME ".gemini\config\hooks.json"
 $T3ProvidersDir = Join-Path $HOME ".t3\userdata\providers\antigravity"
 $OldTaskName = "AntigravityUltraQuotaSync"
@@ -130,6 +131,156 @@ function Mask-Email([string]$em) {
     $u = $parts[0]
     $prefix = if ($u.Length -le 2) { $u.Substring(0, 1) } else { $u.Substring(0, 2) }
     return "$prefix***@$($parts[1])"
+}
+
+function Find-AgyExecutable {
+    try {
+        $cmd = Get-Command agy -ErrorAction SilentlyContinue
+        if ($cmd -and $cmd.Source -and (Test-Path $cmd.Source)) { return [string]$cmd.Source }
+    } catch {}
+    $cands = @(
+        (Join-Path $env:LOCALAPPDATA "agy\bin\agy.exe"),
+        (Join-Path $HOME ".agy\bin\agy.exe")
+    )
+    foreach ($c in $cands) {
+        if ($c -and (Test-Path $c)) { return $c }
+    }
+    return ""
+}
+
+function Invoke-AgyUsageJson([string]$AgyExe, [string]$OverrideHome = "") {
+    if (-not $AgyExe -or -not (Test-Path $AgyExe)) { return $null }
+    try {
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = $AgyExe
+        $psi.Arguments = "usage --output-format json"
+        $psi.UseShellExecute = $false
+        $psi.CreateNoWindow = $true
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+        $psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8
+        if ($psi.EnvironmentVariables.ContainsKey("GEMINI_HOME")) {
+            [void]$psi.EnvironmentVariables.Remove("GEMINI_HOME")
+        }
+        if ($OverrideHome) {
+            $psi.EnvironmentVariables["USERPROFILE"] = $OverrideHome
+            $psi.EnvironmentVariables["HOME"] = $OverrideHome
+            $psi.EnvironmentVariables["GEMINI_HOME"] = (Join-Path $OverrideHome ".gemini")
+        }
+        $proc = New-Object System.Diagnostics.Process
+        $proc.StartInfo = $psi
+        if (-not $proc.Start()) { return $null }
+        $outTask = $proc.StandardOutput.ReadToEndAsync()
+        $errTask = $proc.StandardError.ReadToEndAsync()
+        if (-not $proc.WaitForExit(12000)) {
+            try { $proc.Kill() } catch {}
+            return $null
+        }
+        $stdout = $outTask.GetAwaiter().GetResult()
+        [void]$errTask.GetAwaiter().GetResult()
+        if ($proc.ExitCode -ne 0 -or -not $stdout) { return $null }
+        $parsed = $stdout | ConvertFrom-Json
+        if ([string]$parsed.status -ne "SUCCESS" -or $null -eq $parsed.command -or $null -eq $parsed.command.data -or $null -eq $parsed.command.data.groups) {
+            return $null
+        }
+        $groups = New-Object 'System.Collections.Generic.List[object]'
+        foreach ($g in $parsed.command.data.groups) {
+            $gName = [string]$g.name
+            if (-not $gName) { continue }
+            $rem5h = $null; $rst5h = ""
+            $rem7d = $null; $rst7d = ""
+            foreach ($b in $g.buckets) {
+                $win = ([string]$b.window).ToLowerInvariant()
+                $bid = ([string]$b.id).ToLowerInvariant()
+                if ($null -eq $b.remaining_fraction) { continue }
+                $pct = [Math]::Round([Math]::Max(0.0, [Math]::Min(100.0, ([double]$b.remaining_fraction) * 100.0)), 1)
+                $rt = [string]$b.reset_time
+                if (-not $rt -or $rt.StartsWith("1970-01-01")) { $rt = "" }
+                if ($win -eq "5h" -or $bid.EndsWith("-5h")) {
+                    $rem5h = $pct
+                    $rst5h = $rt
+                } elseif ($win -eq "weekly" -or $win -eq "7d" -or $bid.EndsWith("-weekly")) {
+                    $rem7d = $pct
+                    $rst7d = $rt
+                }
+            }
+            if ($null -ne $rem5h -or $null -ne $rem7d) {
+                $groups.Add(@{
+                    name = $gName
+                    remaining_5h_pct = $rem5h
+                    reset_5h = $rst5h
+                    remaining_7d_pct = $rem7d
+                    reset_7d = $rst7d
+                })
+            }
+        }
+        if ($groups.Count -eq 0) { return $null }
+        $nowUnix = [int64](([DateTime]::UtcNow - (New-Object DateTime(1970, 1, 1, 0, 0, 0, [DateTimeKind]::Utc))).TotalSeconds)
+        return @{
+            source = "agy-cli"
+            fetched_at = $nowUnix
+            groups = [object[]]$groups.ToArray()
+        }
+    } catch {
+        return $null
+    }
+}
+
+function Get-OfficialQuota([bool]$ForceRefresh = $false) {
+    $nowUnix = [int64](([DateTime]::UtcNow - (New-Object DateTime(1970, 1, 1, 0, 0, 0, [DateTimeKind]::Utc))).TotalSeconds)
+    if (-not $ForceRefresh -and (Test-Path $QuotaCachePath)) {
+        try {
+            $cached = Get-Content $QuotaCachePath -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($cached -and $cached.fetched_at -and ($nowUnix - [int64]$cached.fetched_at) -lt 60 -and $cached.groups) {
+                $cGroups = New-Object 'System.Collections.Generic.List[object]'
+                foreach ($cg in $cached.groups) {
+                    $cGroups.Add(@{
+                        name = [string]$cg.name
+                        remaining_5h_pct = $cg.remaining_5h_pct
+                        reset_5h = [string]$cg.reset_5h
+                        remaining_7d_pct = $cg.remaining_7d_pct
+                        reset_7d = [string]$cg.reset_7d
+                    })
+                }
+                if ($cGroups.Count -gt 0) {
+                    return @{
+                        source = "agy-cli"
+                        fetched_at = [int64]$cached.fetched_at
+                        groups = [object[]]$cGroups.ToArray()
+                    }
+                }
+            }
+        } catch {}
+    }
+
+    $agyExe = Find-AgyExecutable
+    if (-not $agyExe) { return $null }
+
+    $res = Invoke-AgyUsageJson -AgyExe $agyExe
+    if ($null -eq $res) {
+        $usageHomes = New-Object 'System.Collections.Generic.List[object]'
+        foreach ($t3Dir in (Get-T3ProviderDirs)) {
+            $uh = Join-Path $t3Dir "usage-home"
+            $tok = Join-Path $uh ".gemini\antigravity-cli\antigravity-oauth-token"
+            if (Test-Path $tok) {
+                $usageHomes.Add([PSCustomObject]@{ path = $uh; mtime = (Get-Item $tok).LastWriteTimeUtc })
+            }
+        }
+        foreach ($item in ($usageHomes | Sort-Object -Property mtime -Descending)) {
+            $res = Invoke-AgyUsageJson -AgyExe $agyExe -OverrideHome $item.path
+            if ($null -ne $res) { break }
+        }
+    }
+
+    if ($null -ne $res) {
+        try {
+            New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
+            $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+            [System.IO.File]::WriteAllText($QuotaCachePath, ($res | ConvertTo-Json -Depth 6 -Compress), $utf8NoBom)
+        } catch {}
+    }
+    return $res
 }
 
 function Update-HooksJsonFile([string]$TargetHooksPath, [bool]$Enable) {
@@ -465,6 +616,10 @@ if (Test-Path $LedgerPath) {
 
 $hasEmailFilter = ($allowedEmails.Count -gt 0)
 $memberSeed = if (Test-Path $ConfigPath) { ((Get-Content $ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json).member_id) } else { "$env:COMPUTERNAME-$env:USERNAME-$Name" }
+$officialQuota = $null
+if ($isCarpoolNow) {
+    $officialQuota = Get-OfficialQuota -ForceRefresh (-not [bool]$UploadOnly)
+}
 $payloadObj = @{
     member_id = $memberSeed
     member_name = $Name
@@ -475,7 +630,10 @@ $payloadObj = @{
     active_convs = 0
     buckets = [object[]]@($Buckets.Values)
 }
-$payload = $payloadObj | ConvertTo-Json -Depth 5 -Compress
+if ($null -ne $officialQuota) {
+    $payloadObj["official_quota"] = $officialQuota
+}
+$payload = $payloadObj | ConvertTo-Json -Depth 6 -Compress
 
 try {
     $resp = Invoke-RestMethod -Method Post -Uri "$Server/api/report" -Headers @{ "Authorization" = "Bearer $Key" } -ContentType "application/json; charset=utf-8" -Body ([System.Text.Encoding]::UTF8.GetBytes($payload)) -TimeoutSec 20
@@ -483,7 +641,16 @@ try {
         $acctInfo = if ($curEmailNow) { "当前账号: $(Mask-Email $curEmailNow)" } else { "未检测到邮箱" }
         $stNote = if (-not $hasEmailFilter) { " [未设邮箱过滤·全量统计]" } elseif (-not $isCarpoolNow) { " [非拼车号·单步自动豁免]" } else { " [拼车号·单步锁死记账]" }
         $syncNote = if ($syncedSteps -gt 0) { " | 新补录 $syncedSteps 步" } else { "" }
-        Write-Host "[OK] 同步成功 ($Name) | $acctInfo$stNote$syncNote | 已上报 $($resp.upserted) 块" -ForegroundColor Cyan
+        $oqNote = ""
+        if ($null -ne $officialQuota -and $officialQuota.groups.Count -gt 0) {
+            $pg = ($officialQuota.groups | Where-Object { ([string]$_.name).ToLowerInvariant().Contains("gemini") } | Select-Object -First 1)
+            if ($null -eq $pg) { $pg = $officialQuota.groups[0] }
+            $parts = @()
+            if ($null -ne $pg.remaining_5h_pct) { $parts += "5h $($pg.remaining_5h_pct)%" }
+            if ($null -ne $pg.remaining_7d_pct) { $parts += "周 $($pg.remaining_7d_pct)%" }
+            if ($parts.Count -gt 0) { $oqNote = " | 官方余量: $($parts -join ' / ')" }
+        }
+        Write-Host "[OK] 同步成功 ($Name) | $acctInfo$stNote$syncNote$oqNote | 已上报 $($resp.upserted) 块" -ForegroundColor Cyan
     }
 } catch {
     Write-SyncLog "Upload failed: $($_.Exception.Message)"

@@ -17,7 +17,7 @@
   - **单步账号锁死防串号**：以 `(conversation_id, step_index)` 为主键绑定当下登录邮箱；中途切换私人谷歌号自动豁免计费，切回拼车号继续记账。
   - **Windows / 多端加固**：采用 `FileShare.ReadWrite` 共享读取与高性能头部正则解析（规避 PowerShell `ConvertFrom-Json` 大行异常），兼容 `antigravity` / `antigravity-ide` / `antigravity-cli` 以及 T3 Code 隔离目录（`~/.t3/userdata/providers/antigravity/*/antigravity-acp`），并在重装/上报时自动回补近期遗漏步骤。
 - **同人多设备自动合算**：底层按设备 `member_id` 独立入库互不覆盖，看板汇总按昵称自动合并同一成员名下的多台电脑用量。
-- **5h / 24h / 7d 多窗口与手工校准**：支持 2–12 人车位人均配额线，随时拖动滑块或拖拽试管校准当前官方剩余水位，并据此反推真实加权换算系数。
+- **5h / 24h / 7d 多窗口与官方实测余量同步**：支持通过官方 `agy usage --output-format json` 自动同步真实剩余额度与刷新倒计时（支持 `Gemini Models` 与 `Claude and GPT models` 分组，兼容 T3 Code `usage-home` 凭据）；未安装 `agy` CLI 时自动回退为滑块/试管手工校准或默认估算。支持 2–12 人车位人均配额线。
 
 ## 快速部署（Docker Compose）
 
@@ -57,7 +57,7 @@ ROOM_KEY="your-strong-key" DATA_DIR="./data" PORT=8085 python3 server.py
 
 ## 隐私与数据模型
 
-- **绝不上传聊天正文**：`sync.ps1` / `sync.py` 仅在本地提取 `(hour_utc, model)` 维度的步数与 `input_tokens` / `cache_read_tokens` / `output_tokens` / `max_ctx_tokens` 汇总数字，不上传任何对话文本、思考过程、文件路径或工具参数，也不请求任何 Google 官方接口。
+- **绝不上传聊天正文**：`sync.ps1` / `sync.py` 仅在本地提取 `(hour_utc, model)` 维度的步数与 `input_tokens` / `cache_read_tokens` / `output_tokens` / `max_ctx_tokens` 汇总数字，以及（当本机安装官方 `agy` CLI 且当前为拼车号时）通过官方 `agy usage --output-format json` 读取的剩余额度百分比与刷新时间，不上传任何对话文本、思考过程、文件路径、凭据或工具参数。
 - **鉴权方式**：所有看板读写与客户端上报接口通过 `Authorization: Bearer <ROOM_KEY>`（或首次打开看板 URL `?key=`）校验，服务端使用恒定时间比对（`hmac.compare_digest`）。
 
 ## HTTP API 概览
