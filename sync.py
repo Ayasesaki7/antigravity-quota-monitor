@@ -212,8 +212,11 @@ def get_official_quota(force_refresh: bool = False) -> dict | None:
     if not force_refresh and QUOTA_CACHE_PATH.is_file():
         try:
             cached = json.loads(QUOTA_CACHE_PATH.read_text(encoding='utf-8'))
-            if isinstance(cached, dict) and cached.get('groups') and (now_ts - int(cached.get('fetched_at') or 0)) < 60:
-                return cached
+            if isinstance(cached, dict):
+                if cached.get('failed_at') and (now_ts - int(cached.get('failed_at') or 0)) < 300:
+                    return None
+                if cached.get('groups') and (now_ts - int(cached.get('fetched_at') or 0)) < 180:
+                    return cached
         except Exception:
             pass
 
@@ -238,12 +241,14 @@ def get_official_quota(force_refresh: bool = False) -> dict | None:
             if res is not None:
                 break
 
-    if res is not None:
-        try:
-            INSTALL_DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        INSTALL_DIR.mkdir(parents=True, exist_ok=True)
+        if res is not None:
             QUOTA_CACHE_PATH.write_text(json.dumps(res, ensure_ascii=False), encoding='utf-8')
-        except OSError:
-            pass
+        else:
+            QUOTA_CACHE_PATH.write_text(json.dumps({'failed_at': now_ts}), encoding='utf-8')
+    except OSError:
+        pass
     return res
 
 

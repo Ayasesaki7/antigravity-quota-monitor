@@ -232,7 +232,10 @@ function Get-OfficialQuota([bool]$ForceRefresh = $false) {
     if (-not $ForceRefresh -and (Test-Path $QuotaCachePath)) {
         try {
             $cached = Get-Content $QuotaCachePath -Raw -Encoding UTF8 | ConvertFrom-Json
-            if ($cached -and $cached.fetched_at -and ($nowUnix - [int64]$cached.fetched_at) -lt 60 -and $cached.groups) {
+            if ($cached -and $cached.failed_at -and ($nowUnix - [int64]$cached.failed_at) -lt 300) {
+                return $null
+            }
+            if ($cached -and $cached.fetched_at -and ($nowUnix - [int64]$cached.fetched_at) -lt 180 -and $cached.groups) {
                 $cGroups = New-Object 'System.Collections.Generic.List[object]'
                 foreach ($cg in $cached.groups) {
                     $cGroups.Add(@{
@@ -273,13 +276,15 @@ function Get-OfficialQuota([bool]$ForceRefresh = $false) {
         }
     }
 
-    if ($null -ne $res) {
-        try {
-            New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
-            $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    try {
+        New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
+        $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+        if ($null -ne $res) {
             [System.IO.File]::WriteAllText($QuotaCachePath, ($res | ConvertTo-Json -Depth 6 -Compress), $utf8NoBom)
-        } catch {}
-    }
+        } else {
+            [System.IO.File]::WriteAllText($QuotaCachePath, (@{ failed_at = $nowUnix } | ConvertTo-Json -Compress), $utf8NoBom)
+        }
+    } catch {}
     return $res
 }
 
