@@ -502,21 +502,37 @@ function Sync-RecentTranscripts([string]$CurEmail, [int]$CutoffHours = 6) {
 
 # 模式 1：由 Antigravity Stop Hook 同步调用（共享读 + 正则高速落盘 -> 派生无窗异步上传 -> 立即向 stdout 返回 JSON 放行）
 if ($Hook) {
+    $curEmail = Get-ActiveAntigravityEmail
     try {
-        $stdinText = [Console]::In.ReadToEnd()
-        $curEmail = Get-ActiveAntigravityEmail
+        $inStream = [Console]::OpenStandardInput()
+        $srIn = New-Object System.IO.StreamReader($inStream, [System.Text.Encoding]::UTF8)
+        $stdinText = $srIn.ReadToEnd()
         if ($stdinText) {
-            $hookIn = $stdinText | ConvertFrom-Json
-            $cid = [string]$hookIn.conversationId
-            $tpath = Resolve-TranscriptPath -ConvId $cid -RawPath ([string]$hookIn.transcriptPath)
+            $cid = ""
+            $tpath = ""
+            try {
+                $hookIn = $stdinText | ConvertFrom-Json
+                $cid = [string]$hookIn.conversationId
+                $tpath = [string]$hookIn.transcriptPath
+            } catch {
+                $mCid = [regex]::Match($stdinText, '"conversationId"\s*:\s*"([^"]+)"')
+                if ($mCid.Success) { $cid = $mCid.Groups[1].Value }
+                $mTp = [regex]::Match($stdinText, '"transcriptPath"\s*:\s*"([^"]+)"')
+                if ($mTp.Success) { $tpath = $mTp.Groups[1].Value.Replace('\\', '\') }
+            }
+            $tpath = Resolve-TranscriptPath -ConvId $cid -RawPath $tpath
             if ($cid -and $tpath) {
                 [void](Sync-TranscriptToLedger -ConvId $cid -TranscriptFile $tpath -CurEmail $curEmail -CutoffHours 2)
             }
         }
+    } catch {
+        Write-SyncLog "Hook parse/sync error: $($_.Exception.Message)"
+    }
+    try {
         # 派生独立隐藏进程异步上报服务器，绝不阻塞对话结束
         Start-Process -FilePath "powershell.exe" -ArgumentList "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$ScriptPath`" -UploadOnly" -WindowStyle Hidden | Out-Null
     } catch {
-        Write-SyncLog "Hook error: $($_.Exception.Message)"
+        Write-SyncLog "Hook spawn error: $($_.Exception.Message)"
     }
     [Console]::Out.Write('{"decision":"allow"}')
     exit 0

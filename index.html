@@ -1749,6 +1749,7 @@
     function fmtCountdownShort(isoStr) {
       const s = resetSecs(isoStr);
       if (s == null) return '';
+      if (s <= -60) return '已重置';
       if (s <= 0) return '即将刷新';
       const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
       if (d > 0) return `${d}d${h}h`;
@@ -2116,6 +2117,16 @@
       const rows = $('quota-rows');
       const cell = (tag, p, rst) => {
         if (p == null) return `<div class="q-cell"><div class="q-meta"><span>${tag}</span><b class="mono">—</b></div><div class="track q"></div></div>`;
+        const secs = resetSecs(rst);
+        const expired = (secs != null && secs <= -60);
+        if (expired) {
+          const pastClock = fmtClock(rst, tag === '周');
+          return `
+            <div class="q-cell" title="${tag}${pastClock ? ` 已于 ${pastClock} 重置` : ' 已重置'}，等待 agy 同步最新余量">
+              <div class="q-meta"><span>${tag} · 已重置</span><b class="mono" style="color:var(--fg-3)">待同步</b></div>
+              <div class="track q"><div class="fill" style="width:100%;background:var(--accent-soft);opacity:0.55"></div></div>
+            </div>`;
+        }
         const v = Math.max(0, Math.min(100, Number(p) || 0));
         const cd = fmtCountdownShort(rst);
         return `
@@ -2129,7 +2140,9 @@
         rows.innerHTML = oq.groups.slice(0, 3).map((g) => `
           <div class="q-row"><span class="q-name" title="${esc(g.name)}">${esc(shortGroupName(g.name))}</span>${cell('5h', g.remaining_5h_pct, g.reset_5h)}${cell('周', g.remaining_7d_pct, g.reset_7d)}</div>`).join('');
         const g0 = oq.groups[0];
-        const r5 = fmtClock(g0.reset_5h), r7 = fmtClock(g0.reset_7d, true);
+        const s5 = resetSecs(g0.reset_5h), s7 = resetSecs(g0.reset_7d);
+        const r5 = (s5 != null && s5 > -60) ? fmtClock(g0.reset_5h) : '';
+        const r7 = (s7 != null && s7 > -60) ? fmtClock(g0.reset_7d, true) : '';
         foot = `<span>官方实测 · <b>${esc(m.official_quota_updated_by || 'agy')}</b> ${fmtAgo(m.official_quota_updated_at)}</span><span class="mono">${r5 ? `5h 重置 ${r5}` : ''}${r5 && r7 ? ' · ' : ''}${r7 ? `周重置 ${r7}` : ''}</span>`;
       } else {
         const r = previewPct != null ? previewPct : rem;
