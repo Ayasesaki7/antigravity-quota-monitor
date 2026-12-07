@@ -89,6 +89,8 @@
       --notice-border: rgba(92, 198, 252, 0.26);
       --notice-fg: #cde8ff;
       --backdrop: rgba(4, 5, 9, 0.74);
+      --pace-mark: #f8fafc;
+      --pace-halo: rgba(9, 11, 17, 0.92);
     }
 
     /* 2. 暖炭玄岩 (Warm Charcoal) */
@@ -156,6 +158,8 @@
       --notice-border: rgba(229, 147, 119, 0.28);
       --notice-fg: #f6dacd;
       --backdrop: rgba(8, 7, 6, 0.74);
+      --pace-mark: #faf6ee;
+      --pace-halo: rgba(16, 15, 13, 0.92);
     }
 
     /* 3. 白昼冷晶 (Daylight Crystal) */
@@ -223,6 +227,8 @@
       --notice-border: rgba(37, 99, 235, 0.22);
       --notice-fg: #1e3a8a;
       --backdrop: rgba(15, 23, 42, 0.42);
+      --pace-mark: #0f172a;
+      --pace-halo: rgba(255, 255, 255, 0.96);
     }
 
     /* 4. 暖白画册 (Warm Alabaster) */
@@ -290,6 +296,8 @@
       --notice-border: rgba(194, 89, 52, 0.24);
       --notice-fg: #5c2a17;
       --backdrop: rgba(32, 24, 16, 0.42);
+      --pace-mark: #1c1814;
+      --pace-halo: rgba(255, 255, 255, 0.96);
     }
 
     /* AA contrast lift for obsidian tertiary text (was #6f778d, 4.3:1 on --t1) */
@@ -590,11 +598,116 @@
     @keyframes prismSweep { to { background-position: 200% 50%; } }
 
     .track {
+      position: relative;
       height: 5px;
       border-radius: 999px;
       background: var(--track-bg);
       border: 1px solid var(--border);
       overflow: hidden;
+    }
+    .track.has-pace,
+    .seat-bar.has-pace {
+      overflow: visible;
+    }
+    .track-clip {
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      overflow: hidden;
+      display: block;
+    }
+    .pace-mark {
+      position: absolute;
+      top: -3px;
+      bottom: -3px;
+      width: 2px;
+      margin-left: -1px;
+      border-radius: 1.5px;
+      background: var(--pace-mark);
+      box-shadow: 0 0 0 1.25px var(--pace-halo);
+      pointer-events: none;
+      z-index: 3;
+      transition: left 0.42s var(--ease-out);
+    }
+    .q-cell[data-pace-tip],
+    .seat-bar[data-pace-tip],
+    .qd[data-pace-tip] {
+      cursor: help;
+    }
+    .q-cell[data-pace-tip]:focus-visible,
+    .seat-bar[data-pace-tip]:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 3px;
+      border-radius: 6px;
+    }
+    .pace-tip {
+      position: fixed;
+      inset: auto;
+      margin: 0;
+      z-index: 80;
+      min-width: 224px;
+      max-width: min(304px, calc(100vw - 24px));
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border-strong);
+      background: var(--tip-bg);
+      color: var(--tip-fg);
+      box-shadow: var(--ambient-sh);
+      font: 12px/1.5 var(--sans);
+      opacity: 0;
+      transform: translateY(3px);
+      transition: opacity 0.14s var(--ease-out), transform 0.16s var(--ease-out);
+    }
+    .pace-tip.is-shown {
+      opacity: 1;
+      transform: none;
+    }
+    .pace-tip[hidden] { display: none; }
+    .pt-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12.5px;
+      font-weight: 650;
+      color: var(--tip-fg);
+    }
+    .pt-delta {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: 5px;
+      white-space: nowrap;
+    }
+    .pt-delta.save { background: var(--green-soft); color: var(--green); border: 1px solid var(--green-border); }
+    .pt-delta.fast { background: var(--amber-soft); color: var(--amber); border: 1px solid var(--amber-border); }
+    .pt-delta.hot { background: var(--red-soft); color: var(--red); border: 1px solid var(--red-border); }
+    .pt-delta.even { background: color-mix(in srgb, var(--tip-fg) 10%, transparent); color: color-mix(in srgb, var(--tip-fg) 75%, transparent); border: 1px solid color-mix(in srgb, var(--tip-fg) 18%, transparent); }
+    .pt-grid {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 4px 14px;
+      margin-top: 7px;
+      padding-top: 7px;
+      border-top: 1px solid color-mix(in srgb, var(--tip-fg) 12%, transparent);
+      align-items: baseline;
+    }
+    .pt-k {
+      color: color-mix(in srgb, var(--tip-fg) 62%, transparent);
+      white-space: nowrap;
+    }
+    .pt-v {
+      color: var(--tip-fg);
+      text-align: right;
+      white-space: nowrap;
+    }
+    .pt-v b { font-weight: 650; }
+    .pt-note {
+      margin-top: 7px;
+      padding-top: 6px;
+      border-top: 1px dashed color-mix(in srgb, var(--tip-fg) 12%, transparent);
+      font-size: 11px;
+      color: color-mix(in srgb, var(--tip-fg) 60%, transparent);
     }
     .fill {
       height: 100%;
@@ -656,7 +769,7 @@
     .kpi-sub { font-size: 12px; color: var(--fg-3); margin-top: auto; padding-top: 8px; display: flex; flex-wrap: wrap; gap: 2px 10px; text-wrap: pretty; }
     .seat-bar { position: relative; height: 8px; margin-top: 12px; border-radius: 999px; background: var(--track-bg); border: 1px solid var(--border); overflow: hidden; }
     .seat-bar .fill { position: absolute; inset: 0 auto 0 0; }
-    .seat-bar i { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--card-bg); opacity: 0.9; }
+    .seat-bar .seat-tick { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--card-bg); opacity: 0.9; }
     .kpi-sub b { color: var(--fg-2); font-weight: 600; }
     .status-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
     .status-pill {
@@ -1645,6 +1758,8 @@
     </div>
   </div>
 
+  <div id="pace-tip" class="pace-tip" role="tooltip" hidden></div>
+
   <script>
     const PALETTE = [
       { solid: '#5cc6fc', rgba: '92, 198, 252' },
@@ -1741,10 +1856,11 @@
     }
     function dRound(v) { return Number(v || 0).toFixed(1).replace(/\.0$/, ''); }
     const pct = (v) => `${dRound(v)}%`;
+    const WIN_SECS = { '5h': 5 * 3600, '7d': 7 * 86400 };
     function resetSecs(isoStr) {
       if (!isoStr || String(isoStr).startsWith('1970-01-01')) return null;
       const ts = Date.parse(isoStr);
-      return Number.isFinite(ts) ? Math.floor((ts - Date.now()) / 1000) : null;
+      return Number.isFinite(ts) ? Math.floor((ts - (Date.now() + serverOffset * 1000)) / 1000) : null;
     }
     function fmtCountdownShort(isoStr) {
       const s = resetSecs(isoStr);
@@ -1756,11 +1872,51 @@
       if (h > 0) return `${h}h${String(m).padStart(2, '0')}m`;
       return `${Math.max(1, m)}m`;
     }
+    function fmtCountdownLong(sec) {
+      if (sec == null) return '';
+      if (sec <= 0) return '即将重置';
+      const d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60);
+      if (d > 0) return h > 0 ? `${d} 天 ${h} 小时` : `${d} 天`;
+      if (h > 0) return m > 0 ? `${h} 小时 ${m} 分钟` : `${h} 小时`;
+      return `${Math.max(1, m)} 分钟`;
+    }
     function fmtClock(isoStr, withDate) {
       if (resetSecs(isoStr) == null) return '';
       const t = new Date(isoStr);
       const hm = t.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
       return withDate ? `${t.getMonth() + 1}/${t.getDate()} ${hm}` : hm;
+    }
+    function primaryOfficialGroup(meta) {
+      const groups = meta && meta.official_quota && Array.isArray(meta.official_quota.groups) ? meta.official_quota.groups : [];
+      if (!groups.length) return null;
+      return groups.find((g) => String(g.name || '').toLowerCase().includes('gemini')) || groups[0];
+    }
+    function winResetIso(meta, win = curWin) {
+      if (!meta || win === '24h') return '';
+      if (win === curWin && meta.win_reset_at) return meta.win_reset_at;
+      if (win === '5h') return meta.pool_reset_at || primaryOfficialGroup(meta)?.reset_5h || '';
+      if (win === '7d') return meta.pool7d_reset_at || primaryOfficialGroup(meta)?.reset_7d || '';
+      return '';
+    }
+    function calcPace(resetIso, winSec, actualPct, mode = 'rem') {
+      if (!winSec) return null;
+      const remSec = resetSecs(resetIso);
+      if (remSec == null || remSec <= 0 || remSec >= winSec) return null;
+      const remRatio = remSec / winSec;
+      const expectedRem = remRatio * 100;
+      const expectedUsed = (1 - remRatio) * 100;
+      const markerPct = mode === 'rem' ? expectedRem : expectedUsed;
+      const visualLeft = Math.max(0.8, Math.min(99.2, markerPct));
+      const actual = Number(actualPct) || 0;
+      const diff = mode === 'rem' ? (actual - expectedRem) : (expectedUsed - actual);
+      return { remSec, winSec, expectedRem, expectedUsed, markerPct, visualLeft, diff, resetIso, mode };
+    }
+    function paceMarkHtml(pace) {
+      if (!pace) return '';
+      return `<span class="pace-mark" style="left:${pace.visualLeft.toFixed(1)}%" aria-hidden="true"></span>`;
+    }
+    function paceTipAttr(cfg) {
+      return ` title="" data-pace-tip="${esc(JSON.stringify(cfg))}"`;
     }
     function levelColor(p) { return p <= 25 ? 'var(--red)' : (p <= 45 ? 'var(--amber)' : 'var(--fg)'); }
     function levelGrad(p) {
@@ -2097,6 +2253,121 @@
     $('preview-save-btn').onclick = () => { if (previewPct != null) savePool(previewPct); };
     $('preview-cancel-btn').onclick = clearPreview;
 
+    /* ---------- pace popover ---------- */
+    const PaceTip = (() => {
+      const el = $('pace-tip');
+      const usePopover = Object.hasOwn(HTMLElement.prototype, 'popover') && typeof el.showPopover === 'function';
+      if (usePopover) {
+        el.setAttribute('popover', 'manual');
+        el.hidden = false;
+      }
+      let activeTrigger = null;
+      let hideTimer = null;
+
+      function isOpen() {
+        return usePopover ? el.matches(':popover-open') : !el.hidden;
+      }
+      function hide() {
+        clearTimeout(hideTimer);
+        activeTrigger = null;
+        el.classList.remove('is-shown');
+        if (usePopover) {
+          if (el.matches(':popover-open')) { try { el.hidePopover(); } catch (e) {} }
+        } else {
+          el.hidden = true;
+        }
+      }
+      function scheduleHide() {
+        clearTimeout(hideTimer);
+        hideTimer = setTimeout(hide, 120);
+      }
+      function show(trigger) {
+        clearTimeout(hideTimer);
+        const raw = trigger && trigger.getAttribute('data-pace-tip');
+        if (!raw) { hide(); return; }
+        let cfg;
+        try { cfg = JSON.parse(raw); } catch (e) { return; }
+        const pace = calcPace(cfg.resetIso, cfg.winSec, cfg.actual, cfg.mode);
+        if (!pace) { hide(); return; }
+
+        let deltaBadge;
+        if (Math.abs(pace.diff) < 0.5) deltaBadge = `<span class="pt-delta even">与匀速持平</span>`;
+        else if (pace.diff > 0) deltaBadge = `<span class="pt-delta save">较匀速节余 ${pct(pace.diff)}</span>`;
+        else deltaBadge = `<span class="pt-delta ${pace.diff <= -20 ? 'hot' : 'fast'}">较匀速偏快 ${pct(-pace.diff)}</span>`;
+
+        const clk = fmtClock(cfg.resetIso, !!cfg.withDate);
+        const remText = fmtCountdownLong(pace.remSec);
+        const valRow = cfg.mode === 'rem'
+          ? `<span class="pt-k">剩余</span><span class="pt-v mono"><b>${pct(cfg.actual)}</b></span>`
+          : `<span class="pt-k">${esc(cfg.valLabel || '已用')}</span><span class="pt-v mono"><b>${pct(cfg.actual)}</b>${cfg.extra ? ` <span style="opacity:.68">(${esc(cfg.extra)})</span>` : ''}</span>`;
+        const paceRow = `<span class="pt-k">匀速进度</span><span class="pt-v">${cfg.mode === 'rem' ? '此时应剩余' : '此时应已用'} <b class="mono">${pct(pace.markerPct)}</b></span>`;
+        const rstRow = `<span class="pt-k">重置时间</span><span class="pt-v">${clk ? `<span class="mono">${esc(clk)}</span> · ` : ''}还需 ${esc(remText)}</span>`;
+
+        el.innerHTML = `
+          <div class="pt-head"><span>${esc(cfg.title || '匀速进度')}</span>${deltaBadge}</div>
+          <div class="pt-grid">${valRow}${rstRow}${paceRow}</div>
+          ${cfg.note ? `<div class="pt-note">${esc(cfg.note)}</div>` : ''}`;
+
+        activeTrigger = trigger;
+        el.classList.remove('is-shown');
+        if (usePopover) {
+          if (!el.matches(':popover-open')) { try { el.showPopover(); } catch (e) {} }
+        } else {
+          el.hidden = false;
+        }
+
+        const r = trigger.getBoundingClientRect();
+        const tr = el.getBoundingClientRect();
+        const gap = 8;
+        let left = r.left + r.width / 2 - tr.width / 2;
+        left = Math.max(12, Math.min(window.innerWidth - tr.width - 12, left));
+        let top = r.top - tr.height - gap;
+        if (top < 10) top = Math.min(window.innerHeight - tr.height - 10, r.bottom + gap);
+        el.style.left = `${Math.round(left)}px`;
+        el.style.top = `${Math.round(Math.max(10, top))}px`;
+        void el.offsetWidth;
+        el.classList.add('is-shown');
+      }
+
+      document.addEventListener('pointerover', (e) => {
+        if (e.pointerType === 'touch') return;
+        if (e.target === el || el.contains(e.target)) { clearTimeout(hideTimer); return; }
+        const hit = e.target.closest && e.target.closest('[data-pace-tip]');
+        if (hit) show(hit);
+      });
+      document.addEventListener('pointerout', (e) => {
+        if (e.pointerType === 'touch' || !activeTrigger) return;
+        const rel = e.relatedTarget;
+        if (rel && (rel === el || el.contains(rel) || rel === activeTrigger || activeTrigger.contains(rel))) return;
+        scheduleHide();
+      });
+      document.addEventListener('focusin', (e) => {
+        const hit = e.target.closest && e.target.closest('[data-pace-tip]');
+        if (hit && hit.matches && hit.matches(':focus-visible')) show(hit);
+      });
+      document.addEventListener('focusout', (e) => {
+        if (!activeTrigger) return;
+        const rel = e.relatedTarget;
+        if (rel && (rel === el || el.contains(rel) || rel === activeTrigger || activeTrigger.contains(rel))) return;
+        hide();
+      });
+      document.addEventListener('click', (e) => {
+        const hit = e.target.closest && e.target.closest('.q-cell[data-pace-tip], #seat-bar[data-pace-tip], .qd[data-pace-tip]');
+        if (hit) {
+          if (activeTrigger === hit && isOpen()) hide();
+          else show(hit);
+          return;
+        }
+        if (isOpen() && !el.contains(e.target)) hide();
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && isOpen()) hide();
+      });
+      window.addEventListener('scroll', () => { if (isOpen()) hide(); }, true);
+      window.addEventListener('resize', () => { if (isOpen()) hide(); });
+      return { hide, sync() { if (activeTrigger && !activeTrigger.isConnected) hide(); } };
+    })();
+
     /* ---------- pool card ---------- */
     function renderPool(d, animate) {
       const m = d.meta;
@@ -2115,7 +2386,7 @@
 
       const oq = m.official_quota;
       const rows = $('quota-rows');
-      const cell = (tag, p, rst) => {
+      const cell = (tag, p, rst, winSec, tipTitle, withDate = false) => {
         if (p == null) return `<div class="q-cell"><div class="q-meta"><span>${tag}</span><b class="mono">—</b></div><div class="track q"></div></div>`;
         const secs = resetSecs(rst);
         const expired = (secs != null && secs <= -60);
@@ -2129,16 +2400,22 @@
         }
         const v = Math.max(0, Math.min(100, Number(p) || 0));
         const cd = fmtCountdownShort(rst);
+        const pace = calcPace(rst, winSec, v, 'rem');
+        const attrs = pace
+          ? ` tabindex="0" aria-label="${esc(tipTitle)} 剩余 ${pct(v)}，此时匀速应剩余 ${pct(pace.expectedRem)}"${paceTipAttr({ title: tipTitle, mode: 'rem', actual: v, resetIso: rst, winSec, withDate })}`
+          : ` title="${esc(tag)} · ${cd ? `${esc(cd)} 后重置` : '重置时间未知'}"`;
         return `
-          <div class="q-cell" title="${tag} · ${cd ? `${esc(cd)} 后重置` : '重置时间未知'}">
+          <div class="q-cell"${attrs}>
             <div class="q-meta"><span>${tag}${cd ? ` · ${esc(cd)}` : ''}</span><b class="mono" style="color:${levelColor(v)}">${pct(v)}</b></div>
-            <div class="track q"><div class="fill crystal" style="width:${v.toFixed(1)}%;background:${levelGrad(v)}"></div></div>
+            <div class="track q${pace ? ' has-pace' : ''}"><span class="track-clip"><div class="fill crystal" style="width:${v.toFixed(1)}%;background:${levelGrad(v)}"></div></span>${paceMarkHtml(pace)}</div>
           </div>`;
       };
       let foot = '';
       if (oq && Array.isArray(oq.groups) && oq.groups.length) {
-        rows.innerHTML = oq.groups.slice(0, 3).map((g) => `
-          <div class="q-row"><span class="q-name" title="${esc(g.name)}">${esc(shortGroupName(g.name))}</span>${cell('5h', g.remaining_5h_pct, g.reset_5h)}${cell('周', g.remaining_7d_pct, g.reset_7d)}</div>`).join('');
+        rows.innerHTML = oq.groups.slice(0, 3).map((g) => {
+          const sn = shortGroupName(g.name);
+          return `<div class="q-row"><span class="q-name" title="${esc(g.name)}">${esc(sn)}</span>${cell('5h', g.remaining_5h_pct, g.reset_5h, WIN_SECS['5h'], `${sn} · 5h`, false)}${cell('周', g.remaining_7d_pct, g.reset_7d, WIN_SECS['7d'], `${sn} · 周`, true)}</div>`;
+        }).join('');
         const g0 = oq.groups[0];
         const s5 = resetSecs(g0.reset_5h), s7 = resetSecs(g0.reset_7d);
         const r5 = (s5 != null && s5 > -60) ? fmtClock(g0.reset_5h) : '';
@@ -2146,8 +2423,9 @@
         foot = `<span>官方实测 · <b>${esc(m.official_quota_updated_by || 'agy')}</b> ${fmtAgo(m.official_quota_updated_at)}</span><span class="mono">${r5 ? `5h 重置 ${r5}` : ''}${r5 && r7 ? ' · ' : ''}${r7 ? `周重置 ${r7}` : ''}</span>`;
       } else {
         const r = previewPct != null ? previewPct : rem;
+        const wrst = winResetIso(m, curWin);
         rows.innerHTML = `
-          <div class="q-row single"><span class="q-name">全车总池</span>${cell(winName(), r, m.win_reset_at)}</div>
+          <div class="q-row single"><span class="q-name">全车总池</span>${cell(winName(), r, wrst, WIN_SECS[curWin] || 0, `全车总池 · ${winName()}`, curWin === '7d')}</div>
           <span class="q-hint">安装 agy CLI 后自动显示 Gemini / Claude 分组实测余量</span>`;
         foot = `<span>${src}${m.is_calibrated ? ` · <b>${esc(m.win_updated_by || '成员')}</b> ${fmtAgo(m.win_updated_at)}` : ''}</span><span class="mono">约 ${fmtPts(m.window_upp)} 点 ≈ 1%</span>`;
       }
@@ -2161,8 +2439,33 @@
       const used = d.meta.win_pool_used_pct || 0;
       $('fair-share-lbl').textContent = `${seats} 席 · 人均 ${pct(fair)}`;
       animateMetric($('total-units-lbl'), used, (v) => pct(v), animate);
-      const ticks = Array.from({ length: seats - 1 }, (_, i) => `<i style="left:${((i + 1) * 100 / seats).toFixed(2)}%"></i>`).join('');
-      $('seat-bar').innerHTML = `<div class="fill crystal" style="width:${Math.min(100, used).toFixed(1)}%;background:${levelGrad(100 - used)}"></div>${ticks}`;
+      const ticks = Array.from({ length: seats - 1 }, (_, i) => `<i class="seat-tick" style="left:${((i + 1) * 100 / seats).toFixed(2)}%"></i>`).join('');
+      const rst = winResetIso(d.meta, curWin);
+      const winSec = WIN_SECS[curWin] || 0;
+      const pace = calcPace(rst, winSec, used, 'used');
+      const sb = $('seat-bar');
+      sb.classList.toggle('has-pace', !!pace);
+      sb.innerHTML = `<span class="track-clip"><div class="fill crystal" style="width:${Math.min(100, used).toFixed(1)}%;background:${levelGrad(100 - used)}"></div>${ticks}</span>${paceMarkHtml(pace)}`;
+      if (pace) {
+        sb.removeAttribute('title');
+        sb.setAttribute('tabindex', '0');
+        sb.setAttribute('aria-label', `全车已用 ${pct(used)}，此时匀速应已用 ${pct(pace.expectedUsed)}`);
+        sb.setAttribute('data-pace-tip', JSON.stringify({
+          title: `全车已用总池 · ${winName()}`,
+          mode: 'used',
+          valLabel: '当前已用',
+          actual: used,
+          resetIso: rst,
+          winSec,
+          withDate: curWin === '7d',
+          note: `细竖线为 ${seats} 席人均份额线（每席 ${pct(fair)}）`,
+        }));
+      } else {
+        sb.removeAttribute('data-pace-tip');
+        sb.removeAttribute('tabindex');
+        sb.removeAttribute('aria-label');
+        sb.title = '竖线为每个席位的人均份额线';
+      }
       $('total-units-sub').innerHTML = `<span><b class="mono">${fmtPts(d.totals.units)}</b> 等效点</span><span title="当前窗口每席位预算">人均约 <b class="mono">${fmtPts(d.meta.fair_units_budget)}</b></span>`;
 
       const ms = d.members;
@@ -2203,12 +2506,12 @@
       return wk.pending;
     }
 
-    function qdRow(label, right, subL, subR, width, grad) {
+    function qdRow(label, right, subL, subR, width, grad, pace = null, tipAttr = '') {
       return `
-        <div class="qd">
+        <div class="qd"${tipAttr}>
           <div class="qd-top"><span>${label}</span><span class="v mono">${right}</span></div>
           ${subL || subR ? `<div class="qd-sub"><span>${subL || ''}</span><span>${subR || ''}</span></div>` : ''}
-          <div class="track"><div class="fill crystal" style="width:${Math.max(0, Math.min(100, width)).toFixed(1)}%;background:${grad}"></div></div>
+          <div class="track${pace ? ' has-pace' : ''}"><span class="track-clip"><div class="fill crystal" style="width:${Math.max(0, Math.min(100, width)).toFixed(1)}%;background:${grad}"></div></span>${paceMarkHtml(pace)}</div>
         </div>`;
     }
 
@@ -2223,14 +2526,40 @@
       const showWeek = curWin !== '7d';
 
       /* card 1: quota & history */
-      const winReset = fmtCountdownShort(d.meta.win_reset_at);
+      const curRst = winResetIso(d.meta, curWin);
+      const curWinSec = WIN_SECS[curWin] || 0;
+      const winReset = fmtCountdownShort(curRst);
+      const paceCur = calcPace(curRst, curWinSec, pUsed, 'used');
+      const tipCur = paceCur ? paceTipAttr({
+        title: `${m.member_name} · ${winName()}份额`,
+        mode: 'used',
+        valLabel: '份额已用',
+        actual: pUsed,
+        extra: `${pct(m.pool_used_pct)} / ${pct(fair)}`,
+        resetIso: curRst,
+        winSec: curWinSec,
+        withDate: curWin === '7d',
+      }) : '';
       let c1 = qdRow(`${winName()}份额`, `估算 <b style="color:${statusColor(st)}">${pct(m.pool_used_pct)}</b> / ${pct(fair)}`,
-        `达个人份额 <span style="color:${statusColor(st)}">${pct(pUsed)}</span>`, winReset ? `${winReset} 后重置` : '', Math.min(100, pUsed), statusGrad(st, color));
+        `达个人份额 <span style="color:${statusColor(st)}">${pct(pUsed)}</span>`, winReset ? `${winReset} 后重置` : '', Math.min(100, pUsed), statusGrad(st, color), paceCur, tipCur);
       if (showWeek && m7) {
         const s7 = statusOf(m7.personal_used_pct || 0);
-        const r7 = fmtCountdownShort(W.meta.win_reset_at);
+        const rst7 = winResetIso(W.meta, '7d');
+        const r7 = fmtCountdownShort(rst7);
+        const p7 = m7.personal_used_pct || 0;
+        const pace7 = calcPace(rst7, WIN_SECS['7d'], p7, 'used');
+        const tip7 = pace7 ? paceTipAttr({
+          title: `${m.member_name} · 7 天周池份额`,
+          mode: 'used',
+          valLabel: '份额已用',
+          actual: p7,
+          extra: `${pct(m7.pool_used_pct)} / ${pct(fair)}`,
+          resetIso: rst7,
+          winSec: WIN_SECS['7d'],
+          withDate: true,
+        }) : '';
         c1 += qdRow('7 天周池份额', `估算 <b style="color:${statusColor(s7)}">${pct(m7.pool_used_pct)}</b> / ${pct(fair)}`,
-          `达个人份额 <span style="color:${statusColor(s7)}">${pct(m7.personal_used_pct)}</span>`, r7 ? `${r7} 后重置` : '', Math.min(100, m7.personal_used_pct || 0), statusGrad(s7, color));
+          `达个人份额 <span style="color:${statusColor(s7)}">${pct(m7.personal_used_pct)}</span>`, r7 ? `${r7} 后重置` : '', Math.min(100, p7), statusGrad(s7, color), pace7, tip7);
       }
       c1 += qdRow(`${winName()}队内占比`, `<b>${pct(m.share_pct)}</b> · ${fmtPts(m.units)} 点`, '', '', m.share_pct || 0, color.solid);
       if (showWeek && m7) c1 += qdRow('近 7 天队内占比', `<b>${pct(m7.share_pct)}</b> · ${fmtPts(m7.units)} 点`, '', '', m7.share_pct || 0, color.solid);
@@ -2348,6 +2677,8 @@
         return;
       }
 
+      const curRst = winResetIso(d.meta, curWin);
+      const curWinSec = WIN_SECS[curWin] || 0;
       list.innerHTML = d.members.map((m, idx) => {
         const color = cmap[m.member_id];
         const pUsed = m.personal_used_pct || 0;
@@ -2355,6 +2686,17 @@
         const open = m.member_id === expandedMid;
         const top = m.models[0];
         const topPct = top && m.units > 0 ? (top.units / m.units) * 100 : 0;
+        const pace = calcPace(curRst, curWinSec, pUsed, 'used');
+        const progTip = pace ? paceTipAttr({
+          title: `${m.member_name} · ${winName()}份额`,
+          mode: 'used',
+          valLabel: '份额已用',
+          actual: pUsed,
+          extra: `${pct(m.pool_used_pct)} / ${pct(m.quota_limit_pct)}`,
+          resetIso: curRst,
+          winSec: curWinSec,
+          withDate: curWin === '7d',
+        }) : '';
         const badges = [
           st === 'over' ? `<span class="badge danger">超额 ${(pUsed / 100).toFixed(1)}×</span>` : '',
           st === 'near' ? `<span class="badge warn">近限</span>` : '',
@@ -2369,9 +2711,9 @@
                 <span class="m-sub"><i class="on-dot${m.online ? ' on' : ''}"></i>${m.online ? '' : '离线 · '}${fmtAgo(m.last_seen)}${m.account_hint ? ` · <span class="mono">${esc(m.account_hint)}</span>` : ''}</span>
                 <span class="m-sub"><span class="keycap">${esc(devIds(m)[0])}</span>${esc(os || '未知系统')}${m.device_count > 1 ? ` · ${m.device_count} 台` : ''}</span>
               </span>
-              <span class="m-prog">
+              <span class="m-prog"${progTip}>
                 <span class="m-prog-top"><span>估算 <b class="mono" style="color:${statusColor(st)}">${pct(m.pool_used_pct)}</b></span><span class="mono">份额 ${pct(m.quota_limit_pct)}</span></span>
-                <span class="track"><span class="fill crystal" style="display:block;width:${Math.min(100, pUsed)}%;background:${statusGrad(st, color)}"></span></span>
+                <span class="track${pace ? ' has-pace' : ''}"><span class="track-clip"><span class="fill crystal" style="display:block;width:${Math.min(100, pUsed)}%;background:${statusGrad(st, color)}"></span></span>${paceMarkHtml(pace)}</span>
               </span>
               <span class="num"><span class="mlbl">份额已用</span><span class="m-num mono" style="display:inline-block;color:${statusColor(st)}">${pct(pUsed)}</span><span class="m-num-sub mono" style="display:block">队内 ${pct(m.share_pct)}</span></span>
               <span class="num"><span class="mlbl">等效点</span><span class="m-num mono" style="display:inline-block">${fmtPts(m.units)}</span><span class="m-num-sub mono" style="display:block">${m.steps} 步 · 缓存 ${pct(m.cache_hit_pct)}</span></span>
@@ -2823,6 +3165,7 @@
       renderChart(d, cmap, animate);
       renderModels(d);
       renderMgr(d, cmap);
+      PaceTip.sync();
       const keep = linkedMid;
       linkedMid = null;
       if (keep) setLinkedMember(keep);
@@ -2840,7 +3183,7 @@
         $('live-dot').classList.remove('err');
         if (d.server_time) serverOffset = d.server_time - Date.now() / 1000;
         const print = JSON.stringify({ ...d, server_time: 0 });
-        const same = print === lastPrint && !animate && !force && Date.now() - lastRenderAt < 120000;
+        const same = print === lastPrint && !animate && !force && Date.now() - lastRenderAt < 60000;
         lastData = d;
         lastPrint = print;
         if (curWin === '7d') { wk.data = d; wk.at = Date.now(); }
