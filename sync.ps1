@@ -148,7 +148,7 @@ function Find-AgyExecutable {
     return ""
 }
 
-function Invoke-AgyUsageJson([string]$AgyExe, [string]$OverrideHome = "") {
+function Invoke-AgyUsageJson([string]$AgyExe, [string]$OverrideHome = "", [bool]$ForceFileStorage = $false) {
     if (-not $AgyExe -or -not (Test-Path $AgyExe)) { return $null }
     try {
         $psi = New-Object System.Diagnostics.ProcessStartInfo
@@ -160,13 +160,27 @@ function Invoke-AgyUsageJson([string]$AgyExe, [string]$OverrideHome = "") {
         $psi.RedirectStandardError = $true
         $psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
         $psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8
-        if ($psi.EnvironmentVariables.ContainsKey("GEMINI_HOME")) {
-            [void]$psi.EnvironmentVariables.Remove("GEMINI_HOME")
+        $hadT3FileStorage = $psi.EnvironmentVariables.ContainsKey("AGY_ACP_FORCE_FILE_STORAGE")
+        $sshConnVal = if ($psi.EnvironmentVariables.ContainsKey("SSH_CONNECTION")) { [string]$psi.EnvironmentVariables["SSH_CONNECTION"] } else { "" }
+        foreach ($k in @("GEMINI_HOME", "ANTIGRAVITY_APP_DATA_DIR", "AGY_ACP_FORCE_FILE_STORAGE")) {
+            if ($psi.EnvironmentVariables.ContainsKey($k)) {
+                [void]$psi.EnvironmentVariables.Remove($k)
+            }
         }
         if ($OverrideHome) {
             $psi.EnvironmentVariables["USERPROFILE"] = $OverrideHome
             $psi.EnvironmentVariables["HOME"] = $OverrideHome
             $psi.EnvironmentVariables["GEMINI_HOME"] = (Join-Path $OverrideHome ".gemini")
+            if ($ForceFileStorage) {
+                $psi.EnvironmentVariables["SSH_CONNECTION"] = "127.0.0.1 0 127.0.0.1 0"
+            }
+        } elseif ($hadT3FileStorage -or $sshConnVal -eq "127.0.0.1 0 127.0.0.1 0") {
+            # T3 Code 启动 agy acp 时会注入伪造的 SSH_CONNECTION，导致 agy usage 跳过系统凭据管理器
+            foreach ($k in @("SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY")) {
+                if ($psi.EnvironmentVariables.ContainsKey($k)) {
+                    [void]$psi.EnvironmentVariables.Remove($k)
+                }
+            }
         }
         $proc = New-Object System.Diagnostics.Process
         $proc.StartInfo = $psi
@@ -227,6 +241,31 @@ function Invoke-AgyUsageJson([string]$AgyExe, [string]$OverrideHome = "") {
     }
 }
 
+function Invoke-AgyUsageWithTokenFile([string]$AgyExe, [string]$TokenFile) {
+    if (-not $AgyExe -or -not $TokenFile -or -not (Test-Path $TokenFile)) { return $null }
+    $tmpHome = Join-Path ([System.IO.Path]::GetTempPath()) ("agy-quota-" + [System.Guid]::NewGuid().ToString("N"))
+    try {
+        $tmpCliDir = Join-Path $tmpHome ".gemini\antigravity-cli"
+        New-Item -ItemType Directory -Force -Path $tmpCliDir | Out-Null
+        $fs = [System.IO.File]::Open($TokenFile, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+        try {
+            $buf = New-Object byte[] $fs.Length
+            [void]$fs.Read($buf, 0, $buf.Length)
+        } finally {
+            $fs.Close()
+        }
+        if ($buf.Length -eq 0) { return $null }
+        [System.IO.File]::WriteAllBytes((Join-Path $tmpCliDir "antigravity-oauth-token"), $buf)
+        return (Invoke-AgyUsageJson -AgyExe $AgyExe -OverrideHome $tmpHome -ForceFileStorage $true)
+    } catch {
+        return $null
+    } finally {
+        try {
+            if (Test-Path $tmpHome) { Remove-Item -Recurse -Force $tmpHome -ErrorAction SilentlyContinue }
+        } catch {}
+    }
+}
+
 function Get-OfficialQuota([bool]$ForceRefresh = $false) {
     $nowUnix = [int64](([DateTime]::UtcNow - (New-Object DateTime(1970, 1, 1, 0, 0, 0, [DateTimeKind]::Utc))).TotalSeconds)
     if (-not $ForceRefresh -and (Test-Path $QuotaCachePath)) {
@@ -260,19 +299,51 @@ function Get-OfficialQuota([bool]$ForceRefresh = $false) {
     $agyExe = Find-AgyExecutable
     if (-not $agyExe) { return $null }
 
-    $res = Invoke-AgyUsageJson -AgyExe $agyExe
+    $res = $null
+    $triedTokens = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+
+    # 1. 若当前由 T3 Code 隔离实例触发，优先读取该实例自身的 antigravity-oauth-token，确保账号完全一致
+    $activeT3Tokens = New-Object 'System.Collections.Generic.List[string]'
+    if ($env:ANTIGRAVITY_APP_DATA_DIR) {
+        $cand = Join-Path $env:ANTIGRAVITY_APP_DATA_DIR "antigravity-oauth-token"
+        if (Test-Path $cand) { $activeT3Tokens.Add($cand) }
+    }
+    if ($env:GEMINI_HOME) {
+        $cand2 = Join-Path $env:GEMINI_HOME "antigravity-acp\antigravity-oauth-token"
+        if (Test-Path $cand2) { $activeT3Tokens.Add($cand2) }
+    }
+    foreach ($tokPath in $activeT3Tokens) {
+        try { $fullTok = [System.IO.Path]::GetFullPath($tokPath) } catch { $fullTok = $tokPath }
+        if ($triedTokens.Add($fullTok)) {
+            $res = Invoke-AgyUsageWithTokenFile -AgyExe $agyExe -TokenFile $fullTok
+            if ($null -ne $res) { break }
+        }
+    }
+
+    # 2. 默认调用系统 agy CLI（自动剥离 T3 注入的隔离环境变量）
     if ($null -eq $res) {
-        $usageHomes = New-Object 'System.Collections.Generic.List[object]'
+        $res = Invoke-AgyUsageJson -AgyExe $agyExe
+    }
+
+    # 3. 兜底扫描所有 T3 Code 隔离实例的 token（优先 antigravity-acp，再兼容旧版 usage-home）
+    if ($null -eq $res) {
+        $tokenCands = New-Object 'System.Collections.Generic.List[object]'
         foreach ($t3Dir in (Get-T3ProviderDirs)) {
-            $uh = Join-Path $t3Dir "usage-home"
-            $tok = Join-Path $uh ".gemini\antigravity-cli\antigravity-oauth-token"
-            if (Test-Path $tok) {
-                $usageHomes.Add([PSCustomObject]@{ path = $uh; mtime = (Get-Item $tok).LastWriteTimeUtc })
+            foreach ($rel in @("antigravity-acp\antigravity-oauth-token", "usage-home\.gemini\antigravity-cli\antigravity-oauth-token")) {
+                $tok = Join-Path $t3Dir $rel
+                if (Test-Path $tok) {
+                    try {
+                        $fullTok = [System.IO.Path]::GetFullPath($tok)
+                        $tokenCands.Add([PSCustomObject]@{ path = $fullTok; mtime = (Get-Item $fullTok).LastWriteTimeUtc })
+                    } catch {}
+                }
             }
         }
-        foreach ($item in ($usageHomes | Sort-Object -Property mtime -Descending)) {
-            $res = Invoke-AgyUsageJson -AgyExe $agyExe -OverrideHome $item.path
-            if ($null -ne $res) { break }
+        foreach ($item in ($tokenCands | Sort-Object -Property mtime -Descending)) {
+            if ($triedTokens.Add($item.path)) {
+                $res = Invoke-AgyUsageWithTokenFile -AgyExe $agyExe -TokenFile $item.path
+                if ($null -ne $res) { break }
+            }
         }
     }
 
