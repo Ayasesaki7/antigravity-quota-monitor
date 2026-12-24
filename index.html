@@ -2562,7 +2562,7 @@
           `达个人份额 <span style="color:${statusColor(s7)}">${pct(m7.personal_used_pct)}</span>`, r7 ? `${r7} 后重置` : '', Math.min(100, p7), statusGrad(s7, color), pace7, tip7);
       }
       c1 += qdRow(`${winName()}队内占比`, `<b>${pct(m.share_pct)}</b> · ${fmtPts(m.units)} 点`, '', '', m.share_pct || 0, color.solid);
-      if (showWeek && m7) c1 += qdRow('近 7 天队内占比', `<b>${pct(m7.share_pct)}</b> · ${fmtPts(m7.units)} 点`, '', '', m7.share_pct || 0, color.solid);
+      if (showWeek && m7) c1 += qdRow(W && W.meta && W.meta.cycle_aligned ? '本周期队内占比' : '近 7 天队内占比', `<b>${pct(m7.share_pct)}</b> · ${fmtPts(m7.units)} 点`, '', '', m7.share_pct || 0, color.solid);
       const hitGood = (m.cache_hit_pct || 0) >= 70;
       const card1 = `
         <div class="d-card">
@@ -2595,21 +2595,22 @@
           return `<div class="wk-col${today ? ' today' : ''}${v <= 0 ? ' zero' : ''}" title="${esc(tl[i].label)} · ${fmtPts(v)} 点"><span class="wk-val">${v > 0 ? fmtPts(v) : ''}</span><i class="wk-bar" style="height:${v > 0 ? Math.max(4, (v / top) * 78) : 2}%;--d:${i * 40}ms"></i></div>`;
         }).join('');
         const axis = tl.map((t, i) => `<span class="${i === tl.length - 1 ? 'today' : ''}">${esc(String(t.label).slice(3))}${i === tl.length - 1 ? '<i>今</i>' : ''}</span>`).join('');
+        const isCyc = !!(W.meta && W.meta.cycle_aligned);
         trend = `
           <div class="tiles three mono">
-            <div class="tile"><span>7 天合计</span><b>${fmtPts(total)}</b><small>活跃 ${activeDays}/7</small></div>
-            <div class="tile"><span>7 日日均</span><b>${fmtPts(avg)}</b><small title="活跃日均">活跃 ${fmtPts(total / Math.max(1, activeDays))}</small></div>
+            <div class="tile"><span>${isCyc ? '本周期合计' : '7 天合计'}</span><b>${fmtPts(total)}</b><small>活跃 ${activeDays}/${Math.max(1, tl.length)}</small></div>
+            <div class="tile"><span>${isCyc ? '周期日均' : '7 日日均'}</span><b>${fmtPts(avg)}</b><small title="活跃日均">活跃 ${fmtPts(total / Math.max(1, activeDays))}</small></div>
             <div class="tile"><span>单日峰值</span><b>${fmtPts(vals[pk] || 0)}</b><small>${esc(tl[pk] ? tl[pk].label : '-')}</small></div>
           </div>
           <div>
             <div class="wk" style="color:${color.solid}">${cols}${avg > 0 ? `<div class="wk-avg" style="bottom:${((avg / top) * 78).toFixed(1)}%"><span>均 ${fmtPts(avg)}</span></div>` : ''}</div>
             <div class="wk-axis">${axis}</div>
           </div>
-          <div class="strip mono"><span><b>${esc(tl.length ? tl[tl.length - 1].label : '')}</b> 今日 · <b>${fmtPts(todayV)}</b> 点</span><span>占 7 天 ${pct(total > 0 ? todayV / total * 100 : 0)}</span></div>`;
+          <div class="strip mono"><span><b>${esc(tl.length ? tl[tl.length - 1].label : '')}</b> 今日 · <b>${fmtPts(todayV)}</b> 点</span><span>占${isCyc ? '本周期' : ' 7 天'} ${pct(total > 0 ? todayV / total * 100 : 0)}</span></div>`;
       }
       const card2 = `
         <div class="d-card">
-          <div class="d-head"><h4>近 7 天走势与设备</h4><span class="aside">${m.device_count || 1} 台设备${m.active_convs ? ` · ${m.active_convs} 会话` : ''}</span></div>
+          <div class="d-head"><h4>${W && W.meta && W.meta.cycle_aligned ? '本周期走势与设备' : '近 7 天走势与设备'}</h4><span class="aside">${m.device_count || 1} 台设备${m.active_convs ? ` · ${m.active_convs} 会话` : ''}</span></div>
           <div class="d-body">
             ${trend}
             <div class="dev push">

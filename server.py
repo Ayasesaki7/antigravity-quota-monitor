@@ -221,6 +221,52 @@ def net_vals(r) -> tuple[int, int, int, int]:
     return s, i, c, o
 
 
+def window_cutoff_hour(window: str, reset_at: str = '', now: dt.datetime | None = None) -> tuple[str, bool, int, dt.datetime]:
+    """返回统计窗口的 (cutoff_hour_utc, cycle_aligned, cycle_start_ts, start_dt_utc)。
+
+    对 5h / 7d 窗口，若有有效的官方重置时间 reset_at，则按本轮真实周期起点
+    (reset_at - 窗口时长) 截断，避免上一轮旧账混入，也避免滚动滑出导致等效点越同步越少。
+    """
+    if now is None:
+        now = dt.datetime.now(dt.timezone.utc)
+    now_ts = int(now.timestamp())
+    if window == '5h':
+        hours = 5
+    elif window == '7d':
+        hours = 24 * 7
+    else:
+        hours = 24
+
+    if window in ('5h', '7d') and reset_at:
+        duration = hours * 3600
+        reset_ts = parse_iso_utc_ts(reset_at)
+        if reset_ts > 0:
+            if now_ts < reset_ts and (reset_ts - now_ts) <= duration + 600:
+                cycle_start_ts = reset_ts - duration
+                start_dt = dt.datetime.fromtimestamp(cycle_start_ts, tz=dt.timezone.utc).replace(minute=0, second=0, microsecond=0)
+                return start_dt.strftime('%Y-%m-%dT%H:00:00Z'), True, cycle_start_ts, start_dt
+            if 0 <= (now_ts - reset_ts) < duration:
+                reset_dt = dt.datetime.fromtimestamp(reset_ts, tz=dt.timezone.utc)
+                start_dt = reset_dt.replace(minute=0, second=0, microsecond=0)
+                if reset_dt.minute > 0 or reset_dt.second > 0:
+                    start_dt += dt.timedelta(hours=1)
+                return start_dt.strftime('%Y-%m-%dT%H:00:00Z'), True, reset_ts, start_dt
+
+    start_dt = (now - dt.timedelta(hours=hours - 1)).replace(minute=0, second=0, microsecond=0)
+    return start_dt.strftime('%Y-%m-%dT%H:00:00Z'), False, int(start_dt.timestamp()), start_dt
+
+
+def current_cycle_total_units(window: str, reset_at: str = '') -> float:
+    cutoff, _, _, _ = window_cutoff_hour(window, reset_at)
+    with DB_LOCK:
+        rows = DB.execute('SELECT * FROM buckets WHERE hour_utc >= ?', (cutoff,)).fetchall()
+    total = 0.0
+    for r in rows:
+        _, i, c, o = net_vals(r)
+        total += calc_units(r['model'], i, c, o)
+    return round(total, 2)
+
+
 def current_window_total_units(hours: int) -> float:
     cutoff = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours)).strftime('%Y-%m-%dT%H:00:00Z')
     with DB_LOCK:
@@ -232,8 +278,8 @@ def current_window_total_units(hours: int) -> float:
     return round(total, 2)
 
 
-def current_5h_total_units() -> float:
-    return current_window_total_units(5)
+def current_5h_total_units(reset_at: str = '') -> float:
+    return current_cycle_total_units('5h', reset_at)
 
 
 def extract_target_ids(body: dict) -> list[str]:
@@ -264,8 +310,9 @@ def build_summary(window: str = '5h') -> dict:
         window = '24h'
         hours = 24
 
-    start_dt = (now - dt.timedelta(hours=hours - 1)).replace(minute=0, second=0, microsecond=0)
-    cutoff_hour = start_dt.strftime('%Y-%m-%dT%H:00:00Z')
+    meta = get_meta()
+    win_reset_src = meta['pool_reset_at'] if window == '5h' else (meta['pool7d_reset_at'] if window == '7d' else '')
+    cutoff_hour, cycle_aligned, cycle_start_ts, start_dt = window_cutoff_hour(window, win_reset_src, now)
 
     with DB_LOCK:
         members_raw = {r['member_id']: dict(r) for r in DB.execute('SELECT * FROM members').fetchall()}
@@ -321,7 +368,22 @@ def build_summary(window: str = '5h') -> dict:
 
     cst = dt.timezone(dt.timedelta(hours=8))
     if window == '7d':
-        slots = [(now.astimezone(cst) - dt.timedelta(days=d_off)).strftime('%m-%d') for d_off in range(6, -1, -1)]
+        if cycle_aligned:
+            today_cst = now.astimezone(cst).date()
+            start_date_cst = start_dt.astimezone(cst).date()
+            if start_date_cst > today_cst:
+                start_date_cst = today_cst
+            span_days = min(8, (today_cst - start_date_cst).days + 1)
+            slots = [(start_date_cst + dt.timedelta(days=d)).strftime('%m-%d') for d in range(span_days)]
+        else:
+            slots = [(now.astimezone(cst) - dt.timedelta(days=d_off)).strftime('%m-%d') for d_off in range(6, -1, -1)]
+    elif window == '5h' and cycle_aligned:
+        now_hour = now.replace(minute=0, second=0, microsecond=0)
+        if start_dt > now_hour:
+            slots = [now_hour.strftime('%Y-%m-%dT%H:00:00Z')]
+        else:
+            span_h = min(6, int((now_hour - start_dt).total_seconds() // 3600) + 1)
+            slots = [(start_dt + dt.timedelta(hours=h)).strftime('%Y-%m-%dT%H:00:00Z') for h in range(span_h)]
     else:
         slots = [(now - dt.timedelta(hours=h_off)).replace(minute=0, second=0, microsecond=0).strftime('%Y-%m-%dT%H:00:00Z')
                  for h_off in range(hours - 1, -1, -1)]
@@ -388,8 +450,7 @@ def build_summary(window: str = '5h') -> dict:
     total_cache = sum(m['cache_read_tokens'] for m in per_member.values())
     total_out = sum(m['output_tokens'] for m in per_member.values())
 
-    meta = get_meta()
-    cur_5h = current_5h_total_units()
+    cur_5h = current_5h_total_units(meta['pool_reset_at'])
     seats = meta['seat_count']
     fair_pool_pct = round(100.0 / seats, 1)
 
@@ -503,6 +564,8 @@ def build_summary(window: str = '5h') -> dict:
             'win_reset_at': win_reset_at,
             'win_updated_by': win_updated_by,
             'win_updated_at': win_updated_at,
+            'cycle_aligned': cycle_aligned,
+            'win_cycle_start': dt.datetime.fromtimestamp(cycle_start_ts, tz=dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ') if cycle_aligned else '',
             'delta_units_since_anchor': delta_since_anchor,
         },
         'totals': {
@@ -756,7 +819,7 @@ class Handler(BaseHTTPRequestHandler):
                         pg = pick_primary_official_group(oq)
                         if pg:
                             if pg['remaining_5h_pct'] is not None:
-                                cur_u5 = current_5h_total_units()
+                                cur_u5 = current_5h_total_units(pg['reset_5h'])
                                 rem5 = pg['remaining_5h_pct']
                                 updates['pool_remaining_pct'] = rem5
                                 updates['pool_updated_by'] = member_name
@@ -768,7 +831,7 @@ class Handler(BaseHTTPRequestHandler):
                                 if used5 >= 2.0 and cur_u5 >= 80.0:
                                     updates['units_per_pct_5h'] = max(20.0, min(15000.0, round(cur_u5 / used5, 2)))
                             if pg['remaining_7d_pct'] is not None:
-                                cur_u7 = current_window_total_units(24 * 7)
+                                cur_u7 = current_cycle_total_units('7d', pg['reset_7d'])
                                 rem7 = pg['remaining_7d_pct']
                                 updates['pool7d_remaining_pct'] = rem7
                                 updates['pool7d_updated_by'] = member_name
@@ -822,7 +885,7 @@ class Handler(BaseHTTPRequestHandler):
                         updates['pool7d_reset_at'] = None
                     else:
                         rem_f = max(0.0, min(100.0, round(float(val), 1)))
-                        cur_u7 = current_window_total_units(24 * 7)
+                        cur_u7 = current_cycle_total_units('7d', '')
                         updates['pool7d_remaining_pct'] = rem_f
                         updates['pool7d_updated_by'] = clean_str(body.get('updated_by') or '成员', 24)
                         updates['pool7d_updated_at'] = int(time.time())
@@ -843,7 +906,7 @@ class Handler(BaseHTTPRequestHandler):
                         updates['pool_reset_at'] = None
                     else:
                         rem_f = max(0.0, min(100.0, round(float(val), 1)))
-                        cur_u5 = current_5h_total_units()
+                        cur_u5 = current_5h_total_units('')
                         updates['pool_remaining_pct'] = rem_f
                         updates['pool_updated_by'] = clean_str(body.get('updated_by') or '成员', 24)
                         updates['pool_updated_at'] = int(time.time())
