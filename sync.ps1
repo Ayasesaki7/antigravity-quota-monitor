@@ -76,7 +76,62 @@ function Write-SyncLog([string]$Msg) {
     } catch {}
 }
 
-function Get-ActiveAntigravityEmail {
+function Get-TokenFileEmail([string]$TokenFile) {
+    if (-not $TokenFile -or -not (Test-Path $TokenFile)) { return "" }
+    try {
+        $fs = [System.IO.File]::Open($TokenFile, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+        try {
+            $sr = New-Object System.IO.StreamReader($fs, [System.Text.Encoding]::UTF8)
+            $raw = $sr.ReadToEnd()
+        } finally {
+            $fs.Close()
+        }
+        if ($raw) {
+            $parsed = $raw | ConvertFrom-Json
+            $em = [string]$parsed.id_token_email
+            if ($em -and $em.Contains("@")) {
+                return $em.Trim().ToLowerInvariant()
+            }
+        }
+    } catch {}
+    return ""
+}
+
+function Get-T3ProviderEmail([string]$T3Dir) {
+    if (-not $T3Dir) { return "" }
+    foreach ($rel in @("antigravity-acp\antigravity-oauth-token", "usage-home\.gemini\antigravity-cli\antigravity-oauth-token")) {
+        $em = Get-TokenFileEmail (Join-Path $T3Dir $rel)
+        if ($em) { return $em }
+    }
+    return ""
+}
+
+function Get-CurrentT3EnvEmail {
+    if ($env:ANTIGRAVITY_APP_DATA_DIR) {
+        $em = Get-TokenFileEmail (Join-Path $env:ANTIGRAVITY_APP_DATA_DIR "antigravity-oauth-token")
+        if ($em) { return $em }
+    }
+    if ($env:GEMINI_HOME) {
+        $em = Get-TokenFileEmail (Join-Path $env:GEMINI_HOME "antigravity-acp\antigravity-oauth-token")
+        if ($em) { return $em }
+    }
+    return ""
+}
+
+function Get-T3ProviderDirForPath([string]$TargetPath) {
+    if (-not $TargetPath) { return "" }
+    try { $normTarget = [System.IO.Path]::GetFullPath($TargetPath).TrimEnd('\') } catch { $normTarget = $TargetPath.Replace('/', '\').TrimEnd('\') }
+    foreach ($t3Dir in (Get-T3ProviderDirs)) {
+        try { $normDir = [System.IO.Path]::GetFullPath($t3Dir).TrimEnd('\') } catch { $normDir = $t3Dir.Replace('/', '\').TrimEnd('\') }
+        if ($normTarget.Equals($normDir, [System.StringComparison]::OrdinalIgnoreCase) -or
+            $normTarget.StartsWith("$normDir\", [System.StringComparison]::OrdinalIgnoreCase)) {
+            return $t3Dir
+        }
+    }
+    return ""
+}
+
+function Get-DesktopAntigravityEmail {
     $candidates = New-Object 'System.Collections.Generic.List[object]'
     $appJson = Join-Path $env:APPDATA "Antigravity\app_storage.json"
     if (Test-Path $appJson) {
@@ -125,6 +180,74 @@ function Get-ActiveAntigravityEmail {
     return ""
 }
 
+function Get-ActiveAntigravityEmail {
+    # 1. 若当前由 T3 Code 隔离实例触发，直接以该实例的 antigravity-oauth-token 邮箱为准
+    $t3EnvEmail = Get-CurrentT3EnvEmail
+    if ($t3EnvEmail) { return $t3EnvEmail }
+
+    # 2. 否则综合比较桌面端 Antigravity 与各 T3 Code 实例的最近活跃凭证时间
+    $candidates = New-Object 'System.Collections.Generic.List[object]'
+    $appJson = Join-Path $env:APPDATA "Antigravity\app_storage.json"
+    if (Test-Path $appJson) {
+        try {
+            $mtime = (Get-Item $appJson).LastWriteTimeUtc
+            $fs = [System.IO.File]::Open($appJson, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+            try {
+                $sr = New-Object System.IO.StreamReader($fs, [System.Text.Encoding]::UTF8)
+                $rawJson = $sr.ReadToEnd()
+            } finally {
+                $fs.Close()
+            }
+            if ($rawJson) {
+                $parsed = $rawJson | ConvertFrom-Json
+                $em = [string]$parsed.'agy.onboarding.lastLoginUsername'
+                if ($em -and $em.Contains("@")) {
+                    $candidates.Add([PSCustomObject]@{ mtime = $mtime; email = $em.Trim().ToLowerInvariant() })
+                }
+            }
+        } catch {}
+    }
+    $vdb = Join-Path $env:APPDATA "Antigravity\User\globalStorage\state.vscdb"
+    if (Test-Path $vdb) {
+        try {
+            $vdbItem = Get-Item $vdb
+            if ($vdbItem.LastWriteTimeUtc -ge (Get-Date).ToUniversalTime().AddDays(-30)) {
+                $fs = [System.IO.File]::Open($vdb, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+                try {
+                    $buf = New-Object byte[] $fs.Length
+                    [void]$fs.Read($buf, 0, $buf.Length)
+                } finally {
+                    $fs.Close()
+                }
+                $txt = [System.Text.Encoding]::UTF8.GetString($buf)
+                $m = [regex]::Match($txt, 'antigravityAuthStatus[\s\S]{0,600}?"email"\s*:\s*"([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})"')
+                if ($m.Success) {
+                    $candidates.Add([PSCustomObject]@{ mtime = $vdbItem.LastWriteTimeUtc; email = $m.Groups[1].Value.Trim().ToLowerInvariant() })
+                }
+            }
+        } catch {}
+    }
+    foreach ($t3Dir in (Get-T3ProviderDirs)) {
+        foreach ($rel in @("antigravity-acp\antigravity-oauth-token", "usage-home\.gemini\antigravity-cli\antigravity-oauth-token")) {
+            $tok = Join-Path $t3Dir $rel
+            if (Test-Path $tok) {
+                $em = Get-TokenFileEmail $tok
+                if ($em) {
+                    try {
+                        $candidates.Add([PSCustomObject]@{ mtime = (Get-Item $tok).LastWriteTimeUtc; email = $em })
+                    } catch {}
+                    break
+                }
+            }
+        }
+    }
+    if ($candidates.Count -gt 0) {
+        $best = $candidates | Sort-Object -Property mtime -Descending | Select-Object -First 1
+        return [string]$best.email
+    }
+    return ""
+}
+
 function Mask-Email([string]$em) {
     if (-not $em -or -not $em.Contains("@")) { return "" }
     $parts = $em.Split("@", 2)
@@ -148,7 +271,7 @@ function Find-AgyExecutable {
     return ""
 }
 
-function Invoke-AgyUsageJson([string]$AgyExe, [string]$OverrideHome = "") {
+function Invoke-AgyUsageJson([string]$AgyExe, [string]$OverrideHome = "", [bool]$ForceFileStorage = $false) {
     if (-not $AgyExe -or -not (Test-Path $AgyExe)) { return $null }
     try {
         $psi = New-Object System.Diagnostics.ProcessStartInfo
@@ -160,13 +283,27 @@ function Invoke-AgyUsageJson([string]$AgyExe, [string]$OverrideHome = "") {
         $psi.RedirectStandardError = $true
         $psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
         $psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8
-        if ($psi.EnvironmentVariables.ContainsKey("GEMINI_HOME")) {
-            [void]$psi.EnvironmentVariables.Remove("GEMINI_HOME")
+        $hadT3FileStorage = $psi.EnvironmentVariables.ContainsKey("AGY_ACP_FORCE_FILE_STORAGE")
+        $sshConnVal = if ($psi.EnvironmentVariables.ContainsKey("SSH_CONNECTION")) { [string]$psi.EnvironmentVariables["SSH_CONNECTION"] } else { "" }
+        foreach ($k in @("GEMINI_HOME", "ANTIGRAVITY_APP_DATA_DIR", "AGY_ACP_FORCE_FILE_STORAGE")) {
+            if ($psi.EnvironmentVariables.ContainsKey($k)) {
+                [void]$psi.EnvironmentVariables.Remove($k)
+            }
         }
         if ($OverrideHome) {
             $psi.EnvironmentVariables["USERPROFILE"] = $OverrideHome
             $psi.EnvironmentVariables["HOME"] = $OverrideHome
             $psi.EnvironmentVariables["GEMINI_HOME"] = (Join-Path $OverrideHome ".gemini")
+            if ($ForceFileStorage) {
+                $psi.EnvironmentVariables["SSH_CONNECTION"] = "127.0.0.1 0 127.0.0.1 0"
+            }
+        } elseif ($hadT3FileStorage -or $sshConnVal -eq "127.0.0.1 0 127.0.0.1 0") {
+            # T3 Code 启动 agy acp 时会注入伪造的 SSH_CONNECTION，导致 agy usage 跳过系统凭据管理器
+            foreach ($k in @("SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY")) {
+                if ($psi.EnvironmentVariables.ContainsKey($k)) {
+                    [void]$psi.EnvironmentVariables.Remove($k)
+                }
+            }
         }
         $proc = New-Object System.Diagnostics.Process
         $proc.StartInfo = $psi
@@ -227,6 +364,31 @@ function Invoke-AgyUsageJson([string]$AgyExe, [string]$OverrideHome = "") {
     }
 }
 
+function Invoke-AgyUsageWithTokenFile([string]$AgyExe, [string]$TokenFile) {
+    if (-not $AgyExe -or -not $TokenFile -or -not (Test-Path $TokenFile)) { return $null }
+    $tmpHome = Join-Path ([System.IO.Path]::GetTempPath()) ("agy-quota-" + [System.Guid]::NewGuid().ToString("N"))
+    try {
+        $tmpCliDir = Join-Path $tmpHome ".gemini\antigravity-cli"
+        New-Item -ItemType Directory -Force -Path $tmpCliDir | Out-Null
+        $fs = [System.IO.File]::Open($TokenFile, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+        try {
+            $buf = New-Object byte[] $fs.Length
+            [void]$fs.Read($buf, 0, $buf.Length)
+        } finally {
+            $fs.Close()
+        }
+        if ($buf.Length -eq 0) { return $null }
+        [System.IO.File]::WriteAllBytes((Join-Path $tmpCliDir "antigravity-oauth-token"), $buf)
+        return (Invoke-AgyUsageJson -AgyExe $AgyExe -OverrideHome $tmpHome -ForceFileStorage $true)
+    } catch {
+        return $null
+    } finally {
+        try {
+            if (Test-Path $tmpHome) { Remove-Item -Recurse -Force $tmpHome -ErrorAction SilentlyContinue }
+        } catch {}
+    }
+}
+
 function Get-OfficialQuota([bool]$ForceRefresh = $false) {
     $nowUnix = [int64](([DateTime]::UtcNow - (New-Object DateTime(1970, 1, 1, 0, 0, 0, [DateTimeKind]::Utc))).TotalSeconds)
     if (-not $ForceRefresh -and (Test-Path $QuotaCachePath)) {
@@ -260,19 +422,70 @@ function Get-OfficialQuota([bool]$ForceRefresh = $false) {
     $agyExe = Find-AgyExecutable
     if (-not $agyExe) { return $null }
 
-    $res = Invoke-AgyUsageJson -AgyExe $agyExe
+    $res = $null
+    $triedTokens = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+
+    # 1. 若当前由 T3 Code 隔离实例触发，优先读取该实例自身的 antigravity-oauth-token（且必须命中拼车邮箱白名单）
+    $activeT3Tokens = New-Object 'System.Collections.Generic.List[string]'
+    if ($env:ANTIGRAVITY_APP_DATA_DIR) {
+        $cand = Join-Path $env:ANTIGRAVITY_APP_DATA_DIR "antigravity-oauth-token"
+        if (Test-Path $cand) { $activeT3Tokens.Add($cand) }
+    }
+    if ($env:GEMINI_HOME) {
+        $cand2 = Join-Path $env:GEMINI_HOME "antigravity-acp\antigravity-oauth-token"
+        if (Test-Path $cand2) { $activeT3Tokens.Add($cand2) }
+    }
+    foreach ($tokPath in $activeT3Tokens) {
+        try { $fullTok = [System.IO.Path]::GetFullPath($tokPath) } catch { $fullTok = $tokPath }
+        if ($triedTokens.Add($fullTok)) {
+            $tokEmail = Get-TokenFileEmail $fullTok
+            if ($tokEmail -and (-not (Test-IsCarpool $tokEmail))) { continue }
+            $res = Invoke-AgyUsageWithTokenFile -AgyExe $agyExe -TokenFile $fullTok
+            if ($null -ne $res) { break }
+        }
+    }
+
+    # 2. 若已配置拼车邮箱白名单，优先匹配显式属于拼车邮箱的 T3 Code 实例 token，避免误读系统全局私人号
+    $tokenCands = New-Object 'System.Collections.Generic.List[object]'
     if ($null -eq $res) {
-        $usageHomes = New-Object 'System.Collections.Generic.List[object]'
         foreach ($t3Dir in (Get-T3ProviderDirs)) {
-            $uh = Join-Path $t3Dir "usage-home"
-            $tok = Join-Path $uh ".gemini\antigravity-cli\antigravity-oauth-token"
-            if (Test-Path $tok) {
-                $usageHomes.Add([PSCustomObject]@{ path = $uh; mtime = (Get-Item $tok).LastWriteTimeUtc })
+            foreach ($rel in @("antigravity-acp\antigravity-oauth-token", "usage-home\.gemini\antigravity-cli\antigravity-oauth-token")) {
+                $tok = Join-Path $t3Dir $rel
+                if (Test-Path $tok) {
+                    try {
+                        $fullTok = [System.IO.Path]::GetFullPath($tok)
+                        $tokEmail = Get-TokenFileEmail $fullTok
+                        if ($tokEmail -and (-not (Test-IsCarpool $tokEmail))) { continue }
+                        $tokenCands.Add([PSCustomObject]@{ path = $fullTok; email = $tokEmail; mtime = (Get-Item $fullTok).LastWriteTimeUtc })
+                    } catch {}
+                }
             }
         }
-        foreach ($item in ($usageHomes | Sort-Object -Property mtime -Descending)) {
-            $res = Invoke-AgyUsageJson -AgyExe $agyExe -OverrideHome $item.path
-            if ($null -ne $res) { break }
+        if ($allowedEmails.Count -gt 0) {
+            foreach ($item in @($tokenCands | Where-Object { $_.email } | Sort-Object -Property mtime -Descending)) {
+                if ($triedTokens.Add($item.path)) {
+                    $res = Invoke-AgyUsageWithTokenFile -AgyExe $agyExe -TokenFile $item.path
+                    if ($null -ne $res) { break }
+                }
+            }
+        }
+    }
+
+    # 3. 默认调用系统 agy CLI（自动剥离 T3 注入的隔离环境变量；若桌面端已知为非拼车号则跳过）
+    if ($null -eq $res) {
+        $desktopEmail = Get-DesktopAntigravityEmail
+        if ((-not $desktopEmail) -or (Test-IsCarpool $desktopEmail)) {
+            $res = Invoke-AgyUsageJson -AgyExe $agyExe
+        }
+    }
+
+    # 4. 兜底尝试其余未排除的 T3 Code 实例 token（优先 antigravity-acp，再兼容旧版 usage-home）
+    if ($null -eq $res) {
+        foreach ($item in @($tokenCands | Sort-Object -Property mtime -Descending)) {
+            if ($triedTokens.Add($item.path)) {
+                $res = Invoke-AgyUsageWithTokenFile -AgyExe $agyExe -TokenFile $item.path
+                if ($null -ne $res) { break }
+            }
         }
     }
 
@@ -480,8 +693,16 @@ function Sync-RecentTranscripts([string]$CurEmail, [int]$CutoffHours = 6) {
     $added = 0
     $cutoffUtc = (Get-Date).ToUniversalTime().AddHours(-$CutoffHours)
     $seen = Load-SeenSteps
+    $desktopEmail = Get-DesktopAntigravityEmail
     foreach ($root in $ProductBrainRoots) {
         if (-not (Test-Path $root)) { continue }
+        $t3Owner = Get-T3ProviderDirForPath $root
+        $rootEmail = if ($t3Owner) {
+            $emT3 = Get-T3ProviderEmail $t3Owner
+            if ($emT3) { $emT3 } else { $CurEmail }
+        } else {
+            if ($desktopEmail) { $desktopEmail } else { $CurEmail }
+        }
         try {
             $dirs = Get-ChildItem -Path $root -Directory -ErrorAction SilentlyContinue
             foreach ($d in $dirs) {
@@ -489,7 +710,7 @@ function Sync-RecentTranscripts([string]$CurEmail, [int]$CutoffHours = 6) {
                 if (Test-Path $tp) {
                     $tItem = Get-Item $tp -ErrorAction SilentlyContinue
                     if ($tItem -and $tItem.LastWriteTimeUtc -ge $cutoffUtc) {
-                        $added += (Sync-TranscriptToLedger -ConvId $d.Name -TranscriptFile $tp -CurEmail $CurEmail -CutoffHours $CutoffHours -SeenSet $seen)
+                        $added += (Sync-TranscriptToLedger -ConvId $d.Name -TranscriptFile $tp -CurEmail $rootEmail -CutoffHours $CutoffHours -SeenSet $seen)
                     }
                 }
             }
@@ -522,7 +743,15 @@ if ($Hook) {
             }
             $tpath = Resolve-TranscriptPath -ConvId $cid -RawPath $tpath
             if ($cid -and $tpath) {
-                [void](Sync-TranscriptToLedger -ConvId $cid -TranscriptFile $tpath -CurEmail $curEmail -CutoffHours 2)
+                $t3Owner = Get-T3ProviderDirForPath $tpath
+                $stepEmail = if ($t3Owner) {
+                    $emT3 = Get-T3ProviderEmail $t3Owner
+                    if ($emT3) { $emT3 } else { $curEmail }
+                } else {
+                    $emDesk = Get-DesktopAntigravityEmail
+                    if ($emDesk) { $emDesk } else { $curEmail }
+                }
+                [void](Sync-TranscriptToLedger -ConvId $cid -TranscriptFile $tpath -CurEmail $stepEmail -CutoffHours 2)
             }
         }
     } catch {

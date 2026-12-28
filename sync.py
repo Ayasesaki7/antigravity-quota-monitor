@@ -15,6 +15,7 @@ import sqlite3
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 from pathlib import Path
@@ -66,7 +67,61 @@ def write_sync_log(msg: str):
         pass
 
 
-def get_active_email() -> str:
+def read_token_file_email(token_file: Path) -> str:
+    if not token_file.is_file():
+        return ''
+    try:
+        data = json.loads(token_file.read_text(encoding='utf-8', errors='ignore'))
+        if isinstance(data, dict):
+            em = str(data.get('id_token_email') or '').strip().lower()
+            if '@' in em:
+                return em
+    except Exception:
+        pass
+    return ''
+
+
+def get_t3_provider_email(t3_dir: Path) -> str:
+    for rel in (
+        Path('antigravity-acp') / 'antigravity-oauth-token',
+        Path('usage-home') / '.gemini' / 'antigravity-cli' / 'antigravity-oauth-token',
+    ):
+        em = read_token_file_email(t3_dir / rel)
+        if em:
+            return em
+    return ''
+
+
+def get_current_t3_env_email() -> str:
+    app_data_dir = os.environ.get('ANTIGRAVITY_APP_DATA_DIR', '').strip()
+    if app_data_dir:
+        em = read_token_file_email(Path(app_data_dir) / 'antigravity-oauth-token')
+        if em:
+            return em
+    gemini_home = os.environ.get('GEMINI_HOME', '').strip()
+    if gemini_home:
+        em = read_token_file_email(Path(gemini_home) / 'antigravity-acp' / 'antigravity-oauth-token')
+        if em:
+            return em
+    return ''
+
+
+def get_t3_provider_dir_for_path(target_path: Path) -> Path | None:
+    try:
+        resolved = target_path.resolve()
+    except OSError:
+        resolved = target_path
+    for p in get_t3_provider_dirs():
+        try:
+            p_res = p.resolve()
+        except OSError:
+            p_res = p
+        if resolved == p_res or p_res in resolved.parents:
+            return p
+    return None
+
+
+def _get_desktop_email_candidates() -> list[tuple[float, str]]:
     sys_name = platform.system()
     if sys_name == 'Windows':
         base = Path(os.environ.get('APPDATA', '')) / 'Antigravity'
@@ -75,7 +130,7 @@ def get_active_email() -> str:
     else:
         base = Path.home() / '.config' / 'Antigravity'
 
-    candidates = []
+    candidates: list[tuple[float, str]] = []
     app_json = base / 'app_storage.json'
     if app_json.is_file():
         try:
@@ -98,11 +153,48 @@ def get_active_email() -> str:
                     candidates.append((mtime, m.group(1).strip().lower()))
     except OSError:
         pass
+    return candidates
+
+
+def get_desktop_email() -> str:
+    candidates = _get_desktop_email_candidates()
+    if candidates:
+        candidates.sort(key=lambda x: x[0], reverse=True)
+        return candidates[0][1]
+    return ''
+
+
+def get_active_email() -> str:
+    # 1. 若当前由 T3 Code 隔离实例触发，直接以该实例的 antigravity-oauth-token 邮箱为准
+    t3_env_email = get_current_t3_env_email()
+    if t3_env_email:
+        return t3_env_email
+
+    # 2. 否则综合比较桌面端 Antigravity 与各 T3 Code 实例的最近活跃凭证时间
+    candidates = _get_desktop_email_candidates()
+    for p in get_t3_provider_dirs():
+        for rel in (
+            Path('antigravity-acp') / 'antigravity-oauth-token',
+            Path('usage-home') / '.gemini' / 'antigravity-cli' / 'antigravity-oauth-token',
+        ):
+            tok = p / rel
+            if tok.is_file():
+                em = read_token_file_email(tok)
+                if em:
+                    try:
+                        candidates.append((tok.stat().st_mtime, em))
+                    except OSError:
+                        pass
+                    break
 
     if candidates:
         candidates.sort(key=lambda x: x[0], reverse=True)
         return candidates[0][1]
     return ''
+
+
+def is_carpool_email(em: str, allowed: list[str]) -> bool:
+    return True if (not allowed or not em) else (em in allowed)
 
 
 def mask_email(em: str) -> str:
@@ -135,14 +227,23 @@ def find_agy_executable() -> str | None:
     return None
 
 
-def _run_agy_usage(agy_exe: str, override_home: Path | None = None) -> dict | None:
+def _run_agy_usage(agy_exe: str, override_home: Path | None = None, force_file_storage: bool = False) -> dict | None:
     env = dict(os.environ)
-    env.pop('GEMINI_HOME', None)
+    had_t3_file_storage = 'AGY_ACP_FORCE_FILE_STORAGE' in env
+    ssh_conn_val = env.get('SSH_CONNECTION', '')
+    for k in ('GEMINI_HOME', 'ANTIGRAVITY_APP_DATA_DIR', 'AGY_ACP_FORCE_FILE_STORAGE'):
+        env.pop(k, None)
     if override_home is not None:
         env['HOME'] = str(override_home)
         if platform.system() == 'Windows':
             env['USERPROFILE'] = str(override_home)
         env['GEMINI_HOME'] = str(override_home / '.gemini')
+        if force_file_storage:
+            env['SSH_CONNECTION'] = '127.0.0.1 0 127.0.0.1 0'
+    elif had_t3_file_storage or ssh_conn_val == '127.0.0.1 0 127.0.0.1 0':
+        # T3 Code 启动 agy acp 时会注入伪造的 SSH_CONNECTION，导致 agy usage 跳过系统钥匙串
+        for k in ('SSH_CONNECTION', 'SSH_CLIENT', 'SSH_TTY'):
+            env.pop(k, None)
     try:
         proc = subprocess.run(
             [agy_exe, 'usage', '--output-format', 'json'],
@@ -207,7 +308,31 @@ def _run_agy_usage(agy_exe: str, override_home: Path | None = None) -> dict | No
         return None
 
 
-def get_official_quota(force_refresh: bool = False) -> dict | None:
+def _run_agy_usage_with_token_file(agy_exe: str, token_file: Path) -> dict | None:
+    if not token_file.is_file():
+        return None
+    tmp_dir = Path(tempfile.mkdtemp(prefix='agy-quota-'))
+    try:
+        data = token_file.read_bytes()
+        if not data:
+            return None
+        cli_dir = tmp_dir / '.gemini' / 'antigravity-cli'
+        cli_dir.mkdir(parents=True, exist_ok=True)
+        dst = cli_dir / 'antigravity-oauth-token'
+        dst.write_bytes(data)
+        try:
+            dst.chmod(0o600)
+        except OSError:
+            pass
+        return _run_agy_usage(agy_exe, override_home=tmp_dir, force_file_storage=True)
+    except Exception:
+        return None
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def get_official_quota(force_refresh: bool = False, allowed_emails: list[str] | None = None) -> dict | None:
+    allowed = allowed_emails or []
     now_ts = int(time.time())
     if not force_refresh and QUOTA_CACHE_PATH.is_file():
         try:
@@ -224,22 +349,76 @@ def get_official_quota(force_refresh: bool = False) -> dict | None:
     if not agy_exe:
         return None
 
-    res = _run_agy_usage(agy_exe)
-    if res is None:
-        usage_homes = []
-        for p in get_t3_provider_dirs():
-            uh = p / 'usage-home'
-            tok = uh / '.gemini' / 'antigravity-cli' / 'antigravity-oauth-token'
-            if tok.is_file():
-                try:
-                    usage_homes.append((tok.stat().st_mtime, uh))
-                except OSError:
-                    continue
-        usage_homes.sort(key=lambda x: x[0], reverse=True)
-        for _, uh in usage_homes:
-            res = _run_agy_usage(agy_exe, override_home=uh)
+    res = None
+    tried_tokens: set[str] = set()
+
+    # 1. 若当前由 T3 Code 隔离实例触发，优先读取该实例自身的 antigravity-oauth-token（且必须命中拼车邮箱白名单）
+    active_t3_tokens: list[Path] = []
+    app_data_dir = os.environ.get('ANTIGRAVITY_APP_DATA_DIR', '').strip()
+    if app_data_dir:
+        cand = Path(app_data_dir) / 'antigravity-oauth-token'
+        if cand.is_file():
+            active_t3_tokens.append(cand)
+    gemini_home = os.environ.get('GEMINI_HOME', '').strip()
+    if gemini_home:
+        cand2 = Path(gemini_home) / 'antigravity-acp' / 'antigravity-oauth-token'
+        if cand2.is_file():
+            active_t3_tokens.append(cand2)
+    for tok in active_t3_tokens:
+        key = str(tok.resolve()).lower() if platform.system() == 'Windows' else str(tok.resolve())
+        if key not in tried_tokens:
+            tried_tokens.add(key)
+            tok_em = read_token_file_email(tok)
+            if tok_em and not is_carpool_email(tok_em, allowed):
+                continue
+            res = _run_agy_usage_with_token_file(agy_exe, tok)
             if res is not None:
                 break
+
+    # 2. 若已配置拼车邮箱白名单，优先匹配显式属于拼车邮箱的 T3 Code 实例 token，避免误读系统全局私人号
+    token_cands: list[tuple[float, str, Path]] = []
+    if res is None:
+        for p in get_t3_provider_dirs():
+            for rel in (
+                Path('antigravity-acp') / 'antigravity-oauth-token',
+                Path('usage-home') / '.gemini' / 'antigravity-cli' / 'antigravity-oauth-token',
+            ):
+                tok = p / rel
+                if tok.is_file():
+                    try:
+                        tok_em = read_token_file_email(tok)
+                        if tok_em and not is_carpool_email(tok_em, allowed):
+                            continue
+                        token_cands.append((tok.stat().st_mtime, tok_em, tok))
+                    except OSError:
+                        continue
+        token_cands.sort(key=lambda x: x[0], reverse=True)
+        if allowed:
+            for _, tok_em, tok in token_cands:
+                if not tok_em:
+                    continue
+                key = str(tok.resolve()).lower() if platform.system() == 'Windows' else str(tok.resolve())
+                if key not in tried_tokens:
+                    tried_tokens.add(key)
+                    res = _run_agy_usage_with_token_file(agy_exe, tok)
+                    if res is not None:
+                        break
+
+    # 3. 默认调用系统 agy CLI（自动剥离 T3 注入的隔离环境变量；若桌面端已知为非拼车号则跳过）
+    if res is None:
+        desk_em = get_desktop_email()
+        if not desk_em or is_carpool_email(desk_em, allowed):
+            res = _run_agy_usage(agy_exe)
+
+    # 4. 兜底尝试其余未排除的 T3 Code 实例 token（优先 antigravity-acp，再兼容旧版 usage-home）
+    if res is None:
+        for _, _, tok in token_cands:
+            key = str(tok.resolve()).lower() if platform.system() == 'Windows' else str(tok.resolve())
+            if key not in tried_tokens:
+                tried_tokens.add(key)
+                res = _run_agy_usage_with_token_file(agy_exe, tok)
+                if res is not None:
+                    break
 
     try:
         INSTALL_DIR.mkdir(parents=True, exist_ok=True)
@@ -327,12 +506,19 @@ def sync_transcript(conn: sqlite3.Connection, conv_id: str, tpath: Path, is_carp
     return len(rows)
 
 
-def sync_recent_transcripts(conn: sqlite3.Connection, is_carpool: bool, cutoff_hours: int = 6, installed_at_ts: float = 0.0) -> int:
+def sync_recent_transcripts(conn: sqlite3.Connection, cur_email: str, allowed_emails: list[str], cutoff_hours: int = 6, installed_at_ts: float = 0.0) -> int:
     added = 0
     cutoff_ts = dt.datetime.now(dt.timezone.utc).timestamp() - cutoff_hours * 3600
+    desktop_email = get_desktop_email()
     for root in get_product_brain_roots():
         if not root.is_dir():
             continue
+        t3_owner = get_t3_provider_dir_for_path(root)
+        if t3_owner is not None:
+            root_email = get_t3_provider_email(t3_owner) or cur_email
+        else:
+            root_email = desktop_email or cur_email
+        root_is_carpool = is_carpool_email(root_email, allowed_emails)
         try:
             for d in root.iterdir():
                 if not d.is_dir():
@@ -340,7 +526,7 @@ def sync_recent_transcripts(conn: sqlite3.Connection, is_carpool: bool, cutoff_h
                 tp = d / '.system_generated' / 'logs' / 'transcript.jsonl'
                 try:
                     if tp.is_file() and tp.stat().st_mtime >= cutoff_ts:
-                        added += sync_transcript(conn, d.name, tp, is_carpool, cutoff_hours=cutoff_hours, installed_at_ts=installed_at_ts)
+                        added += sync_transcript(conn, d.name, tp, root_is_carpool, cutoff_hours=cutoff_hours, installed_at_ts=installed_at_ts)
                 except OSError:
                     continue
         except OSError as exc:
@@ -441,7 +627,7 @@ def main():
     allowed = [x.strip().lower() for x in re.split(r'[,;\s]+', carpool_email) if x.strip()]
 
     def check_carpool(em: str) -> bool:
-        return True if (not allowed or not em) else (em in allowed)
+        return is_carpool_email(em, allowed)
 
     if args.hook:
         try:
@@ -452,8 +638,13 @@ def main():
                 cid = str(hin.get('conversationId') or '')
                 tp = resolve_transcript_path(cid, str(hin.get('transcriptPath') or ''))
                 if cid and tp is not None:
+                    t3_owner = get_t3_provider_dir_for_path(tp)
+                    if t3_owner is not None:
+                        step_em = get_t3_provider_email(t3_owner) or cur_em
+                    else:
+                        step_em = get_desktop_email() or cur_em
                     with open_ledger() as conn:
-                        sync_transcript(conn, cid, tp, check_carpool(cur_em), cutoff_hours=2, installed_at_ts=installed_at_ts)
+                        sync_transcript(conn, cid, tp, check_carpool(step_em), cutoff_hours=2, installed_at_ts=installed_at_ts)
             subprocess.Popen(
                 [sys.executable, str(SCRIPT_PATH), '--upload-only'],
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -494,7 +685,7 @@ def main():
     catchup_hours = 3 if args.upload_only else 6
     buckets = {}
     with open_ledger() as conn:
-        synced_steps = sync_recent_transcripts(conn, is_cp, cutoff_hours=catchup_hours, installed_at_ts=installed_at_ts)
+        synced_steps = sync_recent_transcripts(conn, cur_em, allowed, cutoff_hours=catchup_hours, installed_at_ts=installed_at_ts)
         conn.execute('DELETE FROM steps WHERE hour_utc < ?', (cutoff_h,))
         conn.commit()
         for h_utc, mdl, inp, crd, out, cp_flag in conn.execute(
@@ -517,7 +708,7 @@ def main():
     has_email_filter = bool(allowed)
     cfg = json.loads(CONFIG_PATH.read_text(encoding='utf-8')) if CONFIG_PATH.is_file() else {}
     seed = cfg.get('member_id') or f'{socket.gethostname()}-{name}'
-    official_quota = get_official_quota(force_refresh=not args.upload_only) if is_cp else None
+    official_quota = get_official_quota(force_refresh=not args.upload_only, allowed_emails=allowed) if is_cp else None
     body = {
         'member_id': seed,
         'member_name': name,
